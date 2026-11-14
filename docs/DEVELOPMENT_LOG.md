@@ -80,3 +80,24 @@ Chronological engineering record. Each milestone documents intended work, implem
 - Render/Neon (or alternative) deployment, persistence across restarts, hosted cookie/CORS/CSRF behavior, index rebuild in deploy context.
 - Chroma/BM25/retrieval, embeddings, LLM providers (Groq/Gemini), agent tools/orchestration, dashboards, evaluation pipeline — **not implemented in M1**.
 - Distributed/rich rate limiting, account lockout, and full authz matrix for future endpoints. No M2 work started.
+
+## 2026-11-15 — Git initialization and initial commit (pre-M2)
+
+### Intended work
+- Initialize version control in `E:\ai-ecommerce-support-agent` only, verify exclusions, and create initial commit containing current M0/M1 implementation and documentation (no remote, no push).
+
+### Actions and verification
+- Confirmed no existing `.git` in `E:\ai-ecommerce-support-agent`; inspected `.gitignore` (excludes `.env`/secrets, DB files, caches, venvs, generated artifacts).
+- `git init` → repository created at `E:/ai-ecommerce-support-agent/.git`; local commit identity configured in-repo (`OpenCode <opencode@local>`).
+- `git status`/staged review: **no** `.env`, `*.db/*.sqlite*`, `__pycache__`, `.pytest_cache`, or `data/` artifacts staged/tracked; `.env.example` intentionally tracked.
+- `git add -A` (45 files) and initial commit created.
+
+### Results
+- **Repository root:** `E:/ai-ecommerce-support-agent`
+- **Branch:** `master`
+- **Initial commit:** `37d9988add778d4253cd2306786fde0398e867e7` — "Initial commit: M0 architecture docs and M1 backend foundation" (45 files)
+- **Tracked files:** 45
+- **Status at commit:** clean working tree. *(This log entry was appended after the initial commit as requested; it is currently an uncommitted documentation update.)*
+
+### Notes
+- No remote added; nothing pushed. `C:\Users\sindh\RAG` not modified. No M2 work started.
