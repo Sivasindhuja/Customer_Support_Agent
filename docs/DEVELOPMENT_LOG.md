@@ -97,7 +97,22 @@ Chronological engineering record. Each milestone documents intended work, implem
 - **Branch:** `master`
 - **Initial commit:** `37d9988add778d4253cd2306786fde0398e867e7` — "Initial commit: M0 architecture docs and M1 backend foundation" (45 files)
 - **Tracked files:** 45
-- **Status at commit:** clean working tree. *(This log entry was appended after the initial commit as requested; it is currently an uncommitted documentation update.)*
+- **Follow-up doc commit:** `3219de8` — "docs: record Git repository initialization" (development log committed; working tree clean at Phase 0).
 
 ### Notes
-- No remote added; nothing pushed. `C:\Users\sindh\RAG` not modified. No M2 work started.
+- No remote added; nothing pushed. `C:\Users\sindh\RAG` not modified. No M2 feature implementation started.
+
+## 2026-11-15 — M2 approved (plan adjusted, implementation pending)
+
+### Intended work
+- Implement M2 (knowledge ingestion and hybrid retrieval) in small, tested stages per approved scope, stopping after M2 (no M3).
+
+### Approved adjustments incorporated into plan
+- **A. Embedding storage:** durable DB storage for rebuilds; avoid large JSON strings without evaluation; prefer portable binary (`LargeBinary`/serialized bytes) with metadata (model name/version, 384 dims for MiniLM, serialization format, config/version); document trade-offs.
+- **B. Index consistency:** no atomic DB+Chroma+BM25 assumption; require generation/version tracking, stale detection, recovery after partial failures, no deleted/superseded chunks in results, idempotent rebuilds.
+- **C. Real-model verification:** ≥1 isolated real-model integration test (download/load, 384-dim, index/query relevance, cached loading, resource notes) while keeping full suite free of required downloads/external services.
+- **D. Render Free measurements:** measure/document dependency install size, model download size, memory, load/embed/Chroma init times during M2.
+- **E. Storage/security:** durable original/extracted content in DB (not only filesystem), upload type/size validation, admin-only knowledge management (server-side), customer-facing retrieval only active/approved docs, uploaded content treated as untrusted.
+
+### Status
+- M2 plan updated in `docs/IMPLEMENTATION_PLAN.md`; implementation to proceed in staged workflow (test/document/measure each stage, full regression + real retrieval evaluation before completion). Reranking remains OFF. No M3 work.
