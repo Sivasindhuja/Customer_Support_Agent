@@ -4,6 +4,7 @@ from app.models.entities import (  # noqa: F401
     Customer,
     CustomerMemory,
     Escalation,
+    IndexState,
     IngestionJob,
     KnowledgeChunk,
     KnowledgeDocument,

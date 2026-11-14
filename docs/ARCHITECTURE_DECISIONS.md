@@ -112,8 +112,15 @@
 - **Trade-offs:** requires session store lookup per request (lightweight DB read/cacheable) and careful cross-origin cookie config in alternative deployment. JWT can be revisited if architecture becomes fully decoupled, but not needed now.
 - **Security notes:** rate-limit login attempts where feasible, uniform error messages, password hashing (bcrypt/argon2 via maintained lib), secrets via env vars, audit login/logout/failed attempts.
 
-## Open decisions (to validate during M1–M2 implementation)
-- Confirm `sentence-transformers` + Chroma + FastAPI memory footprint fits Render free runtime; if not, reduce model/index footprint (e.g. smaller batch sizes, lazy loading) or adjust hosting within free options.
-- Validate Neon connection strategy (direct vs pooled URL) and cold-resume behavior in deployed environment.
-- Confirm Groq/Gemini model IDs, tool-calling/structured-output behavior, and live free-tier quotas at implementation time (2026-11-14 snapshot above); pin configurable defaults.
-- If cross-encoder reranker is later enabled, select exact lightweight model and top-k limits based on measured latency/memory/quality gain.
+## ADR-015: M2 embedding persistence & index consistency (implemented 2026-11-15)
+- **Decision:** store embeddings in durable relational DB as portable binary (`LargeBinary`, float32 numpy bytes) with metadata (model name/version, dim, serialization format, config hash); keep Chroma/BM25 as rebuildable artifacts with `index_states` generation/status tracking, stale marking on mutations/partial failures, and idempotent rebuilds from non-deleted DB chunks (approved-only enforced at retrieval).
+- **Rationale:** satisfies "Chroma/BM25 not source of truth", rebuild without model re-run/manual intervention, avoids large JSON vector overhead, and provides recovery path when DB and indexes diverge.
+- **Trade-offs:** binary blobs increase DB size vs not storing (but enable rebuild); rebuild-on-change favors consistency over incremental complexity; approved-only filtering at query time means indexes may contain non-approved chunks (admin visibility) but never return them to approved-only queries.
+- **Measured evidence (local):** 384-dim MiniLM embeddings, real-model index/query verified, hybrid eval Recall@K/MRR/Precision@K recorded (see `TESTING.md`).
+
+## Open decisions (to validate during M3+ / deployment)
+- **Postgres/Neon runtime (carryover):** run M2 migration and full pytest on PostgreSQL/Neon; validate binary/`LargeBinary`, pooling, cold-resume.
+- **Render Free fit:** measure true RSS/install/startup on target image (M2 recorded indicative local timings/sizes only).
+- **Groq/Gemini (M3):** confirm live model IDs, tool-calling/JSON behavior, quotas; keep config-driven fallbacks.
+- **Reranker:** remains OFF; enable only with measured gain and acceptable resource cost.
+- **Retrieval gating:** M2 returns top-k without relevance-threshold gating; M3+ agent must apply evidence/groundedness/escalation signals for no-answer cases.

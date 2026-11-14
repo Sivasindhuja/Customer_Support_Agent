@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -243,13 +244,23 @@ class KnowledgeDocument(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     source_path: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
-    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="text")
+    source_type: Mapped[str] = mapped_column(String(32), nullable=False, default="text")  # txt|md|pdf
+    original_filename: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     content_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
-    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)  # active|deleted|failed
+    # Customer-facing retrieval must only access active+approved documents.
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft", index=True)  # draft|approved|active|rejected|failed|deleted
+    is_approved: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
+    # Durable storage (not only local filesystem): original bytes and extracted text.
+    original_content: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    extracted_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     metadata_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    index_generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    chunks: Mapped[list["KnowledgeChunk"]] = relationship(back_populates="document", cascade="all, delete-orphan")
+    ingestion_jobs: Mapped[list["IngestionJob"]] = relationship(back_populates="document", cascade="all, delete-orphan")
 
 
 class IngestionJob(Base):
@@ -265,6 +276,8 @@ class IngestionJob(Base):
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
+    document: Mapped[KnowledgeDocument] = relationship(back_populates="ingestion_jobs")
+
 
 class KnowledgeChunk(Base):
     __tablename__ = "knowledge_chunks"
@@ -273,9 +286,35 @@ class KnowledgeChunk(Base):
     document_id: Mapped[str] = mapped_column(String(32), ForeignKey("knowledge_documents.id", ondelete="CASCADE"), nullable=False, index=True)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+    char_start: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    char_end: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     metadata_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Embedding stored as portable binary blob in durable DB for rebuilds (not JSON strings).
+    embedding_blob: Mapped[Optional[bytes]] = mapped_column(LargeBinary, nullable=True)
+    embedding_dim: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    embedding_model: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    embedding_format: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # e.g. float32-numpy-bytes
+    embedding_config_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     embedding_ref: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     content_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
-    __table_args__ = (UniqueConstraint("document_id", "chunk_index", name="uq_chunk_doc_index"),)
+    document: Mapped[KnowledgeDocument] = relationship(back_populates="chunks")
+
+    __table_args__ = (
+        UniqueConstraint("document_id", "chunk_index", name="uq_chunk_doc_index"),
+        Index("ix_knowledge_chunks_doc_model", "document_id", "embedding_model"),
+    )
+
+
+class IndexState(Base):
+    """Tracks rebuildable index generation/version for consistency and stale detection."""
+    __tablename__ = "index_states"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    component: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)  # chroma|bm25|hybrid
+    generation: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    config_hash: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="ok")  # ok|stale|rebuilding|error
+    details_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

@@ -9,7 +9,7 @@ This document distinguishes what will be **IMPLEMENTED** (built and tested), **S
 | SQLite local persistence + seeded mock e-commerce data | IMPLEMENTED (local) | SQLite-first for dev/tests. |
 | Deployed relational persistence via Neon Postgres Free | IMPLEMENTED (target, verified free persistence) | Selected to avoid ephemeral-host data loss; subject to Neon free quotas (1GB, CU-hours, egress). Not enterprise HA Postgres. |
 | LLM providers (Groq primary, Gemini fallback) | IMPLEMENTED with provider abstraction | Free-tier, quota-limited; graceful degradation required. |
-| Local embeddings (`all-MiniLM-L6-v2`) + Chroma vector index + BM25 + RRF | IMPLEMENTED (target baseline) | Chroma used as vector index (user-selected); rebuildable in deploy. Reranker optional/off by default until measurable gain. |
+| Local embeddings (`all-MiniLM-L6-v2`) + Chroma vector index + BM25 + RRF + ingestion/lifecycle | **IMPLEMENTED (M2, local verified baseline)** | TXT/MD/PDF ingestion, deterministic chunking, durable DB source-of-truth (binary embeddings), rebuildable Chroma/BM25, admin-only management, approved-only retrieval filtering, measured eval. Reranker optional/off by default. Deploy/Neon runtime verification pending. |
 | Real payment/shipping/order management integrations | SIMULATED/LIMITED | Mock/seeded data only; no real external side effects. |
 | Dedicated managed vector DB, Redis, distributed queues, load balancing/replicas/autoscaling/HA/DR/multi-region, advanced distributed tracing, external approval/real integrations | FUTURE SCOPE | See details below. |
 

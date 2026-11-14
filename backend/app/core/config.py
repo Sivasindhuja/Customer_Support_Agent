@@ -32,6 +32,21 @@ class Settings(BaseSettings):
         default="http://localhost:5173", alias="CORS_ALLOW_ORIGINS"
     )
 
+    # Retrieval / knowledge (M2)
+    embedding_model: str = Field(default="sentence-transformers/all-MiniLM-L6-v2", alias="EMBEDDING_MODEL")
+    chroma_persist_dir: str = Field(default="./data/chroma", alias="CHROMA_PERSIST_DIR")
+    bm25_index_path: str = Field(default="./data/bm25/index.pkl", alias="BM25_INDEX_PATH")
+    reranker_enabled: bool = Field(default=False, alias="RERANKER_ENABLED")
+    retrieval_top_k: int = Field(default=5, alias="RETRIEVAL_TOP_K")
+    semantic_top_k: int = Field(default=10, alias="SEMANTIC_TOP_K")
+    bm25_top_k: int = Field(default=10, alias="BM25_TOP_K")
+    rrf_k: int = Field(default=60, alias="RRF_K")
+    chunk_size: int = Field(default=500, alias="CHUNK_SIZE")
+    chunk_overlap: int = Field(default=50, alias="CHUNK_OVERLAP")
+    embedding_batch_size: int = Field(default=16, alias="EMBEDDING_BATCH_SIZE")
+    max_upload_size_bytes: int = Field(default=5 * 1024 * 1024, alias="MAX_UPLOAD_SIZE_BYTES")  # 5MB default
+    allowed_upload_types: str = Field(default="text/plain,text/markdown,application/pdf", alias="ALLOWED_UPLOAD_TYPES")
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
@@ -44,6 +59,10 @@ class Settings(BaseSettings):
     def project_root(self) -> Path:
         # backend/app/core/config.py -> backend/app/core -> backend/app -> backend -> root
         return Path(__file__).resolve().parents[3]
+
+    @property
+    def allowed_upload_types_list(self) -> List[str]:
+        return [t.strip().lower() for t in self.allowed_upload_types.split(",") if t.strip()]
 
 
 @lru_cache

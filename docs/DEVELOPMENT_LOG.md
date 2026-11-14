@@ -115,4 +115,54 @@ Chronological engineering record. Each milestone documents intended work, implem
 - **E. Storage/security:** durable original/extracted content in DB (not only filesystem), upload type/size validation, admin-only knowledge management (server-side), customer-facing retrieval only active/approved docs, uploaded content treated as untrusted.
 
 ### Status
-- M2 plan updated in `docs/IMPLEMENTATION_PLAN.md`; implementation to proceed in staged workflow (test/document/measure each stage, full regression + real retrieval evaluation before completion). Reranking remains OFF. No M3 work.
+- M2 plan updated in `docs/IMPLEMENTATION_PLAN.md` and committed (`4c24b75`). Implementation executed in staged workflow, tested, measured, documented; full regression and retrieval evaluation completed. Reranking remains OFF. **No M3 started.**
+
+## 2026-11-15 — M2 implementation (knowledge ingestion & hybrid retrieval, local)
+
+### Intended work
+- Implement M2 per approved plan and 5 adjustments (A–E) in `E:\ai-ecommerce-support-agent`: ingestion (TXT/MD/PDF), deterministic chunking, local embeddings (`all-MiniLM-L6-v2`), Chroma + BM25 + RRF, lifecycle/index consistency/rebuild, evaluation, tests, measurements, docs. Stop before M3.
+
+### Implementation (key artifacts)
+- **Schema/migration:** `knowledge_documents` extended for durable original/extracted content, approval/status, filename, index generation; `knowledge_chunks` extended for positions and **binary embedding storage** (`LargeBinary` float32 numpy bytes) + model/dim/format/config metadata; added `index_states` for generation/stale tracking. Alembic migration: `backend/alembic/versions/bcc5b3de57a6_m2_knowledge_embeddings_index_state.py`.
+- **Config/deps:** `backend/requirements.txt` (+`chromadb`, `sentence-transformers`, `pypdf`, `rank-bm25`, `numpy`), `backend/app/core/config.py`, `.env.example` (chunking/index/retrieval/upload/reranker-off settings).
+- **Knowledge services:** `backend/app/services/knowledge/{extraction,chunking,embedding_codec,embeddings,vector_index,bm25_index,hybrid,repository,index_manager,ingestion,retrieval}.py` (lazy/cached embeddings, portable binary codec, rebuildable Chroma/BM25, RRF fusion, stale marking + idempotent rebuild from DB, approved-only retrieval filtering).
+- **API/schemas:** `backend/app/api/routes/knowledge.py` (admin-only: upload/list/status/reingest/approve/delete/rebuild/search), `backend/app/schemas/knowledge.py`; router registered in `backend/app/main.py`.
+- **Tests:** `backend/tests/test_knowledge_extraction_chunking.py`, `test_knowledge_retrieval.py`, `test_knowledge_indexing_lifecycle.py`, `test_knowledge_evaluation.py`, `test_knowledge_real_model.py`.
+
+### Verification (actual)
+- `pytest tests/test_knowledge_extraction_chunking.py -q` → **5 passed**.
+- `pytest tests/test_knowledge_retrieval.py tests/test_knowledge_indexing_lifecycle.py -q` → **10 passed** (after BM25 lexical tie-break fix, indexable-vs-approved visibility handling, and test cleanup/isolation adjustment).
+- `pytest tests/test_knowledge_evaluation.py -q -s` → **1 passed**; `EVAL_METRICS {"Recall@K":0.8,"MRR":0.7,"Precision@K":0.2}` (5-case fixture; dedup check passed).
+- `RUN_REAL_MODEL_TESTS=1 pytest tests/test_knowledge_real_model.py -q -s` → **1 passed (29.25s)**; `REAL_MODEL_METRICS {"model_load_and_first_embed_s":24.8563,"ingest_s":2.5863,"query_s":0.1115,"tracemalloc_current_mb":169.31,"tracemalloc_peak_mb":169.33,"embedding_dim":384,"chunk_count":1}` (model load/download-from-cache, 384-dim, index/query relevance, cached backend verified).
+- **Real-model retrieval evaluation (ad-hoc, measured):** 4 docs/5 queries → `{"Recall@K":0.8,"MRR":0.8,"Precision@K":0.2}`; expected top hits for return/SKU/express/payment cases; no-relevant-doc query still returned top-k in small corpus (no relevance-threshold gating in M2).
+- `pytest -q` (full regression, M1+M2) → **27 passed, 576 warnings in 29.40s** (functional pass; Chroma/PostHog telemetry and Pydantic deprecation warnings observed).
+
+### Resource measurements (M2, indicative/local)
+- HF model cache (`all-MiniLM-L6-v2`): ~**175 MB**; Chroma ONNX cache present: ~**167 MB**.
+- Real-model load+first embed: **~24.86s** (CPU, cached). Ingest (1 small doc): **~2.59s**. Query: **~0.11s**. Tracemalloc peak (Python allocs): **~169.33 MB** (not total RSS).
+- Chroma init (PersistentClient+collection): **~1.34s**, tracemalloc peak **~10.47 MB**.
+- **Not measured:** clean install/image size and true RSS/startup on Render Free (deployment packaging required).
+
+### Decisions/adjustments evidence
+- **A:** binary embedding blobs in DB with metadata (not JSON vectors) for rebuild portability/efficiency.
+- **B:** `index_states`, stale marking, idempotent rebuilds from DB, deleted/superseded exclusion verified; no atomic cross-store transaction assumed.
+- **C:** real-model test executed and recorded (384-dim, cached load, relevance).
+- **D:** timings/sizes measured locally and recorded with limitations.
+- **E:** durable original/extracted content in DB, upload validation, admin-only management routes, approved-only retrieval filtering, untrusted-content boundary preserved.
+
+### Limitations / not fully verified
+- **PostgreSQL/Neon:** M2 migration/runtime and full pytest on Postgres **not executed**.
+- **Deployment:** Render/Neon not verified (image/install size, RSS, cold start, persistence, hosted rebuild).
+- **API integration:** admin knowledge endpoints primarily covered at service level; multipart/HTTP authz/CSRF route coverage limited.
+- **Retrieval:** small-corpus evaluations; no relevance-threshold/no-answer gating in M2 retriever (M3+ responsibility); reranker OFF.
+- **Concurrency/crash:** rebuild-on-mutation strategy used but not stress-tested for concurrent ops or crash-mid-update.
+- **Warnings:** Chroma telemetry/PostHog and dependency version conflicts in local env (functional tests passed); sentence-transformers/transformers/tokenizers compatibility required env adjustment for real-model run.
+
+### M2 status (record)
+- **Implemented:** yes (local baseline).
+- **Local SQLite verification:** passed (27 tests).
+- **Real-model verification:** executed/passed with recorded metrics.
+- **Retrieval evaluation:** executed with measured metrics (mock and real-model).
+- **PostgreSQL/Neon runtime verification:** pending.
+- **Deployment verification:** pending.
+- **Next:** **GATE — stop after M2; await review/approval before M3.** No M3 work started.

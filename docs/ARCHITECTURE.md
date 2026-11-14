@@ -7,17 +7,19 @@
 
 ## 2. KARC layers
 
-### KNOW — Knowledge & Retrieval
+### KNOW — Knowledge & Retrieval (M2 implemented locally)
 **Responsibilities:** help-center ingestion, chunking, embeddings, indexing, hybrid retrieval, reranking, source attribution.
-- **Ingestion pipeline:** load (supported formats, e.g. md/txt/html/pdf as feasible) → extract/clean → chunk (semantic/recursive with overlap, metadata-preserving) → embed → persist chunk records → upsert Chroma vector index + BM25 keyword index → record document version/hash + ingestion job/status. Supports add/update/delete and stale removal/freshness.
-- **Retrieval baseline (required):** query normalization → parallel **semantic vector search (Chroma)** + **BM25 keyword retrieval** → **Reciprocal Rank Fusion (RRF)** → top-k evidence with scores and source refs.
-- **Reranking (optional, off by default):** lightweight cross-encoder reranker introduced only behind config flag if it fits free hosting constraints and shows **measurable improvement** over the hybrid baseline (M2/M6 evidence). Baseline must be established and measured first.
-- **Storage/indexing (finalized):**
-  - **Vector index:** **ChromaDB persistent local/client mode** (user-selected) as KNOW-layer semantic index.
-  - **Keyword index:** BM25 index (persisted artifact, rebuildable).
-  - **Relational source of truth:** document/chunk metadata, chunk text, source/version hashes, and (where feasible) embedding payloads stored in relational DB for durability and index rebuild.
-  - **Deployment:** Chroma/BM25 on host disk are **ephemeral rebuildable artifacts**; rebuilt from persisted DB records and bundled seed knowledge on startup/admin re-ingest when missing.
-- **Interfaces:** `DocumentStore`, `ChunkStore`, `VectorIndex`, `KeywordIndex`, `Retriever`, `Reranker` kept modular (Chroma behind `VectorIndex` adapter).
+- **Ingestion pipeline:** validate (type/size, TXT/MD/PDF) → extract text + metadata → deterministic chunking (configurable size/overlap, char positions/hashes) → local embeddings → persist **durable DB records** (original/extracted content, document/chunk metadata, versions/hashes, embedding payloads) → rebuild/update **Chroma** + **BM25** → record ingestion job/status/errors. Supports upload, list, status, delete, re-ingest/update, approve, and index rebuild.
+- **Retrieval baseline (implemented, reranker OFF):** query → parallel **semantic search (Chroma)** + **BM25 keyword retrieval** (SKU/term-friendly tokenization + tie-break) → **Reciprocal Rank Fusion (RRF)** → dedup/sensible ordering → top-k results with **document+chunk attribution** and component scores. **Customer-facing retrieval must be approved-only**; admin retrieval can inspect broader scope as needed.
+- **Reranking (optional, off by default):** no cross-encoder enabled; baseline established/measured in M2. Enable only with measured gain and acceptable resource cost.
+- **Storage/indexing (as built):**
+  - **Relational source of truth:** `knowledge_documents` (durable original/extracted content, status/approval/version/hash, index generation), `knowledge_chunks` (text, positions, hashes, **binary embedding blob** + model/dim/format/config hash), `ingestion_jobs`, `index_states` (generation/status/config hash/stale tracking).
+  - **Embedding storage:** portable `float32` numpy bytes in `LargeBinary` (not large JSON vectors) with metadata for rebuild/compatibility.
+  - **Vector index:** **ChromaDB persistent local/client** (rebuildable artifact).
+  - **Keyword index:** BM25 persisted artifact (rebuildable).
+  - **Consistency:** no atomic DB+Chroma+BM25 assumption; mutations mark stale, indexes rebuilt from durable DB (idempotent), deleted/superseded chunks excluded from retrieval.
+- **Security:** admin-only knowledge management (server-side RBAC), upload validation, uploaded content treated as untrusted data.
+- **Interfaces:** modular services/adapters (`extractor`, `chunker`, `embedding provider` lazy/cached, `vector index`, `bm25 index`, `hybrid retriever`, ingestion/index manager) to allow future swaps.
 
 ### ACT — Permitted actions (4 tools)
 **Responsibilities:** deterministic, authorized operations exposed to the agent via strict schemas.
