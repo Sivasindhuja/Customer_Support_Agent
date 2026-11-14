@@ -1,0 +1,18 @@
+from app.models.entities import (  # noqa: F401
+    AuditEvent,
+    Conversation,
+    Customer,
+    CustomerMemory,
+    Escalation,
+    IngestionJob,
+    KnowledgeChunk,
+    KnowledgeDocument,
+    Message,
+    Order,
+    OrderItem,
+    Product,
+    Session,
+    SupportTicket,
+    ToolExecution,
+    User,
+)
