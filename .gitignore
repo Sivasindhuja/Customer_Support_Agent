@@ -47,3 +47,4 @@ logs/
 .coverage
 htmlcov/
 coverage.xml
+backend/data/

@@ -51,14 +51,33 @@ def list_messages(db: Session, conversation_id: str) -> List[Message]:
     return msgs
 
 
+def _aware_utc(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 def add_message(db: Session, conversation_id: str, role: str, content: str, citations: Optional[list] = None, metadata: Optional[dict] = None) -> Message:
+    now = _utcnow()
+    # Ensure monotonic ordering within a conversation
+    last = db.execute(
+        select(Message).where(Message.conversation_id == conversation_id).order_by(Message.created_at.desc(), Message.id.desc())
+    ).scalars().first()
+    if last and last.created_at:
+        try:
+            last_dt = _aware_utc(last.created_at)
+            if last_dt >= now:
+                from datetime import timedelta
+                now = last_dt + timedelta(microseconds=1)
+        except Exception:
+            pass
     msg = Message(
         conversation_id=conversation_id,
         role=role,
         content=content,
         citations_json=json.dumps(citations) if citations else None,
         metadata_json=json.dumps(metadata) if metadata else None,
-        created_at=_utcnow(),
+        created_at=now,
     )
     db.add(msg)
     conv = db.get(Conversation, conversation_id)

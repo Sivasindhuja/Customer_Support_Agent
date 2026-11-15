@@ -37,9 +37,24 @@
 | **M2.1 knowledge API integration tests (HTTP authz/CSRF)** | `cd backend && PYTHONPATH=. python -m pytest tests/test_knowledge_api.py -q` | **PASS — 8 passed, 155 warnings in 6.10s** (fake embeddings, temp indexes). Covers: admin upload with/without CSRF, admin delete invalid/valid CSRF, admin approve/re-ingest invalid+valid CSRF, admin rebuild invalid/valid CSRF, customer & support-agent rejected (403) for admin ops, unauthenticated rejected (401), safe GETs; rejected requests verified to not modify data/state. |
 | **M2.1 migration safety check (SQLite)** | `cd backend && PYTHONPATH=. DATABASE_URL=sqlite:///../data/m21_cycle.db python -m alembic upgrade head` / `downgrade base` / `upgrade head` / `current` | **PASS — upgrade/downgrade/upgrade cycle completed; head `bcc5b3de57a6`** (disposable SQLite, empty DB). |
 | M3 chat tests (mocked LLM/retrieval) | `cd backend && PYTHONPATH=. python -m pytest tests/test_chat.py -q` | **PASS — 4 passed in 3.96s**. Covers grounded response with citations (approved-only retrieval enforced), conversation continuity/history/list/get, insufficient-evidence cautious/clarifying behavior (no citations), customer-only access and cross-customer ownership isolation. |
-| Full regression (M1+M2+M2.1+M3) | `cd backend && PYTHONPATH=. python -m pytest -q` | **PASS — 39 passed, 961 warnings in 45.80s** (final M3 run). All pytest warnings are the same external `chromadb`/Pydantic deprecation category (`PydanticDeprecatedSince211`, `chromadb==0.5.23` + `pydantic==2.12.5`). |
+| Full regression (M1+M2+M2.1+M3, post-M3.1 fix) | `cd backend && PYTHONPATH=. python -m pytest -q` | **PASS — 39 passed, 961 warnings in 77.35s**. All pytest warnings are the same external `chromadb`/Pydantic deprecation category (`PydanticDeprecatedSince211`, `chromadb==0.5.23` + `pydantic==2.12.5`). |
 
-**M2/M2.1 automated coverage (current):** TXT/MD extraction, PDF empty/corrupted/unsupported handling basics, chunking determinism/overlap/edge cases, embedding codec round-trip, BM25 exact match/reload, RRF fusion/dedup, ingest→retrieve→update→delete→rebuild (mock embeddings), approved-only filtering (admin vs customer-facing), missing-index rebuild from DB, corrupted BM25 recovery via rebuild, ingestion-failure status/stale marking, idempotent rebuild and no deleted/superseded results in retrieval, partial-failure recovery via rebuild, retrieval evaluation metrics + dedup, real-model load/dim/cache/index/query (isolatable via `RUN_REAL_MODEL_TESTS`), and **HTTP-level knowledge admin endpoint authz/CSRF integration tests**.
+## 3.1 Executed M3.1 verification (actual)
+
+**Environment:** Windows, Node `v24.18.0`, npm `11.16.0`, Python 3.11, `E:\ai-ecommerce-support-agent` (2026-11-15). No `.env`/provider keys configured. Browser automation unavailable.
+
+| Check | Command / method | Result |
+|---|---|---|
+| Frontend install | `cd frontend && npm install` | **PASS (with notes)** — completed; **no pre-existing lockfile**, `package-lock.json` generated. `npm audit` reported 2 vulnerabilities (not auto-fixed). |
+| Frontend production build | `cd frontend && npm run build` | **PASS** — `vite v5.4.21`, 32 modules, `dist/` produced. |
+| Frontend dev server + proxy | Vite dev server + HTTP checks through proxy | **PASS (env caveats)** — app served and proxied `/health`, `/auth/*`, `/conversations*`, `/chat` to backend. Port 5173 occupied by unrelated service (used 5175); port 8000 occupied by unrelated service during verification (used backend on 8001), proxy config reverted to default `localhost:8000`. |
+| Backend/frontend integration (deterministic mock LLM) | Proxy/API flow: login → `/auth/me` → create/list/get conversation → `/chat` (approved knowledge) → reload history → new conversation → logout | **PASS** — grounded response with citations, persistence/history reload verified, logout invalidated session. |
+| Security review | Code review + API/proxy checks | **PASS (scoped)** — CSRF exemptions limited to `/auth/login`,`/auth/register`; missing/invalid CSRF on unsafe cookie-auth → 403; admin endpoint as customer → 403; cross-customer conversation access → 404. |
+| Live Groq/Gemini smoke tests | Config/credential inspection | **NOT TESTED** — `GROQ_API_KEY`/`GEMINI_API_KEY` unset, no `.env`; no live-provider success simulated. |
+
+**M3.1 defect fix (genuine M3):** monotonic/aware message timestamp handling in `conversation_service.add_message` to prevent ordering nondeterminism (fixed regression, full suite passed).
+
+**M2/M2.1/M3 automated coverage (current):** prior M2/M2.1 coverage plus M3 chat tests (grounded/citations/continuity/insufficient-evidence/authz-ownership, mocked LLM/retrieval) and M3.1 proxy/API integration evidence.
 
 ### M2 resource measurements (Render Free constraint evidence, measured 2026-11-15)
 
@@ -57,11 +72,13 @@
 ## 4. Known gaps / untested
 - **PostgreSQL/Neon runtime:** **NOT executed**. Pending: M2 migration (`bcc5b3de57a6`) and full pytest on Postgres/Neon, binary/`LargeBinary` behavior, pooling/cold-resume.
 - **Deployment:** Render/Neon not verified (image/install size, RSS, startup/load/ingest latency on free tier, persistence across restarts, index rebuild on boot in hosted env).
+- **Frontend automated/browser E2E:** build/proxy and API-level integration flow verified; browser console/network and full interactive UI behavior **not** verified via browser automation.
+- **Live LLM providers:** Groq/Gemini **NOT TESTED** (no credentials). Live auth/model/timeout/error/quota/fallback behavior unverified.
 - **Admin knowledge API endpoints:** HTTP-level authz/CSRF integration tests added in M2.1 for key cases, but coverage is not exhaustive (e.g. broader malformed payloads, large-file/edge upload permutations, CSRF behavior for any future non-cookie auth modes).
 - **PDF extraction:** covered for empty/unreadable cases; rich text-layout PDFs and broader corrupted-file corpus not exhaustively tested.
 - **Retrieval quality:** measured on small fixture corpora (mock and real-model) — **not** a production-scale benchmark; no-relevant-doc gating/thresholding not implemented in M2 (agent escalation/gating planned later). Reranker remains OFF (no evidence gathered/enabled).
 - **Concurrency/partial-failure atomicity:** rebuild-after-mutation strategy used; concurrent admin operations and true crash-mid-update recovery not stress-tested.
-- **Dependency warnings:** 961 pytest warnings in final M2.1 full suite (all `PydanticDeprecatedSince211` from `chromadb==0.5.23` under `pydantic==2.12.5`); no safe in-range adjustment identified in-session (see M2.1 investigation) so retained and documented. Telemetry log noise may appear in some runs but was not part of pytest warning counts.
+- **Dependency warnings/vulns:** 961 pytest warnings (all external `chromadb` `PydanticDeprecatedSince211`); frontend `npm audit` reported 2 vulnerabilities (deferred).
 - **Migration safety (edge case):** `bcc5b3de57a6` adds non-nullable `knowledge_documents.is_approved`/`index_generation` without server defaults; upgrade/downgrade cycle passes on disposable empty SQLite, but applying to a DB with pre-existing populated `knowledge_documents` rows may be unsafe without defaults. Expected M1→M2 path had no knowledge population; no corrective migration added (committed history preserved). Postgres behavior unverified.
 
 ## 5. Planned test layers (M3–M7)

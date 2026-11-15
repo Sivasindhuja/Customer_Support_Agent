@@ -231,3 +231,30 @@ Chronological engineering record. Each milestone documents intended work, implem
 - **Not tested:** frontend build/runtime, live LLM provider integration, Postgres/Neon, deployment.
 - **Deferred:** M4+ (tools, orchestration, tickets/escalations, memory, dashboards, evaluation/ops hardening).
 - **GATE:** M3 complete/reported; **stop before M4**, awaiting explicit approval. No M4 started.
+## 2026-11-15 — M3.1 started (frontend & integration verification, in progress)
+
+### State preserved (verified)
+- Workspace/git root: `E:\ai-ecommerce-support-agent`; HEAD `e40706381d0c8e080fc66f6cb4f6071d23a3f3b7`; working tree clean; no remote. No commits rewritten.
+
+### Environment/findings
+- Node `v24.18.0`, npm `11.16.0`. `frontend/` has no existing lockfile (`package-lock.json`/`yarn.lock`/`pnpm-lock.yaml` absent); `.env` not present in repo root (no live provider keys configured).
+- Browser automation not available in harness; UI console/network inspection limited to server-side/proxy/API evidence.
+
+### Intended work
+- Frontend install/build/runtime/proxy verification and M3-defect fixes only; backend+frontend integration flow (deterministic mock LLM where appropriate); live Groq/Gemini smoke tests if valid free-tier creds configured (else NOT TESTED, never simulated); CSRF/login exemption and conversation ownership security review; docs updates; full backend regression and final verification/commit. No M4.
+
+### Executed and results
+- **Frontend install/build:** `npm install` completed in `frontend/` (Node v24.18.0/npm 11.16.0) but **no pre-existing lockfile** existed, so `package-lock.json` was generated (`added 63 packages`; npm audit reported 2 vulnerabilities, not auto-fixed). `npm run build` **PASS** (`vite v5.4.21`, 32 modules, `dist/` assets produced).
+- **Runtime/proxy:** Vite dev server served the app and proxied API routes to backend successfully. Environment caveats: port 5173 was occupied by an unrelated local service (dev server bound 5175) and port 8000 was occupied by an unrelated local service (integration used backend on 8001); proxy config reverted to default `localhost:8000` for committed state. Browser console/network automation unavailable.
+- **Integration (proxy, deterministic mock LLM):** with seeded DB + approved knowledge doc (fake embeddings) and `LLM_PRIMARY_PROVIDER=mock`, verified flow: login/session bootstrap (`/auth/login`, `/auth/me`, CSRF token), create/list/get conversation, `/chat` returned grounded response with citation(s), assistant/user messages and citations persisted and visible on history reload, new conversation creation, logout and post-logout `/auth/me` 401.
+- **Security review:** `CSRFMiddleware` CSRF exemptions limited to `/auth/login`,`/auth/register` (exact paths). Verified missing/invalid CSRF on unsafe cookie-auth request → 403, admin rebuild as customer → 403, cross-customer conversation read/chat → 404 (server-side ownership). Session cookie attributes remain config-driven.
+- **Live providers:** `GROQ_API_KEY`/`GEMINI_API_KEY` not set and no `.env` present → **Groq NOT TESTED, Gemini NOT TESTED** (no live success simulated).
+- **M3 defect fix:** `backend/app/services/chat/conversation_service.py` updated to enforce monotonic message timestamps (aware-UTC normalization) preventing ordering nondeterminism; resolved a full-suite regression observed during M3.1 verification.
+- **Full backend regression:** `cd backend && PYTHONPATH=. python -m pytest -q` → **39 passed, 961 warnings in 77.35s** (external `chromadb` `PydanticDeprecatedSince211` only).
+
+### M3.1 status (record)
+- **Implemented/Tested and passed:** frontend install/build, dev proxy/API integration flow (mock LLM), security checks (CSRF exemption scope, unsafe CSRF, authz, ownership), backend regression and M3 ordering fix.
+- **Tested and failed:** initial full-suite run failed on chat continuity due to message timestamp ordering nondeterminism; **fixed** and suite passed on re-run.
+- **Not tested:** browser-automated UI/console/network checks, live Groq/Gemini provider APIs (no credentials), Postgres/Neon runtime, deployment.
+- **Deferred:** M4+ features, dependency vulnerability remediation, live-provider and deployment verification.
+- **GATE:** M3.1 complete; **no M4 started**. Commit pending.
