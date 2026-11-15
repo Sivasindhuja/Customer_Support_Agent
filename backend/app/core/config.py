@@ -47,6 +47,21 @@ class Settings(BaseSettings):
     max_upload_size_bytes: int = Field(default=5 * 1024 * 1024, alias="MAX_UPLOAD_SIZE_BYTES")  # 5MB default
     allowed_upload_types: str = Field(default="text/plain,text/markdown,application/pdf", alias="ALLOWED_UPLOAD_TYPES")
 
+    # LLM (M3) - config-driven, no paid dependency required for mocked/test paths
+    llm_primary_provider: str = Field(default="groq", alias="LLM_PRIMARY_PROVIDER")
+    llm_fallback_provider: str = Field(default="gemini", alias="LLM_FALLBACK_PROVIDER")
+    groq_api_key: str = Field(default="", alias="GROQ_API_KEY")
+    groq_model: str = Field(default="openai/gpt-oss-120b", alias="GROQ_MODEL")
+    groq_base_url: str = Field(default="https://api.groq.com/openai/v1", alias="GROQ_BASE_URL")
+    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+    gemini_model: str = Field(default="gemini-1.5-flash", alias="GEMINI_MODEL")
+    llm_timeout_seconds: float = Field(default=30.0, alias="LLM_TIMEOUT_SECONDS")
+    llm_max_tokens: int = Field(default=700, alias="LLM_MAX_TOKENS")
+    llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
+    chat_history_max_messages: int = Field(default=12, alias="CHAT_HISTORY_MAX_MESSAGES")
+    retrieval_min_score: float = Field(default=0.0, alias="RETRIEVAL_MIN_SCORE")  # 0 = no hard gating in M3
+    chat_rate_limit_per_minute: int = Field(default=30, alias="CHAT_RATE_LIMIT_PER_MINUTE")
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]

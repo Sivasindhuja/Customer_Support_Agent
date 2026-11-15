@@ -13,9 +13,9 @@ M0 architecture/planning complete. **M1 (Backend and Database Foundation) implem
 - **ChromaDB:** local/rebuildable vector index (M2+), **not** source of truth for business data.
 - Reranking optional/off by default; hybrid baseline (Chroma + BM25 + RRF) first.
 
-## M1+M2 local setup (Windows / PowerShell or bash)
+## M1–M3 local setup (Windows / PowerShell or bash)
 
-Prereqs: Python 3.11+, pip. (M2 adds `chromadb`, `sentence-transformers`, `pypdf`, `rank-bm25`, `numpy` — heavier install due to ML stack.)
+Prereqs: Python 3.11+, pip, Node.js 18+ (for frontend dev). M2+ adds `chromadb`, `sentence-transformers`, `pypdf`, `rank-bm25`, `numpy` (heavier ML stack).
 
 ```bash
 cd E:\ai-ecommerce-support-agent
@@ -25,7 +25,7 @@ pip install -r backend/requirements.txt
 copy .env.example .env   # (Windows) or: cp .env.example .env
 ```
 
-Edit `.env` if needed (defaults use `sqlite:///./data/app.db`). M2 config: `EMBEDDING_MODEL`, `CHROMA_PERSIST_DIR`, `BM25_INDEX_PATH`, chunking/retrieval params, `MAX_UPLOAD_SIZE_BYTES`, `RERANKER_ENABLED=false`.
+Edit `.env` if needed (defaults use `sqlite:///./data/app.db`). Key M3 config (optional for mocked/test paths): `LLM_PRIMARY_PROVIDER`, `LLM_FALLBACK_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_TOKENS`, `CHAT_HISTORY_MAX_MESSAGES`. Retrieval config from M2 remains applicable.
 
 ### Initialize DB, migrate, and seed (mock data)
 ```bash
@@ -36,13 +36,22 @@ set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -c "from
 ```
 (bash: `PYTHONPATH=. DATABASE_URL=sqlite:///../data/app.db python -m alembic upgrade head` etc.)
 
-### Run API
+### Run backend API
 ```bash
 cd backend
 set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -m uvicorn app.main:app --reload --port 8000
 ```
 - Health: `GET http://localhost:8000/health`
-- Auth: `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` (requires `X-CSRF-Token` header from login/me response)
+- Auth: `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` (CSRF required for unsafe cookie-auth requests; `/auth/login` exempt as auth entry point)
+- M3 chat (customer, session + CSRF for unsafe requests): `POST /conversations`, `GET /conversations`, `GET /conversations/{id}`, `POST /chat`
+
+### Run frontend (dev)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+Vite dev server (default `http://localhost:5173`) proxies API routes to `http://localhost:8000`. Basic customer chat UI: login, conversation list/history, send/receive, citations, loading/error states. (Frontend source scaffolded; build/runtime not verified in this environment.)
 
 ### M2 Knowledge admin endpoints (admin-only, session + CSRF for unsafe methods)
 - `POST /admin/knowledge/documents` (multipart: `file`, optional `title`, `approve`)
@@ -63,8 +72,9 @@ set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -m uvico
 cd backend
 set PYTHONPATH=. && python -m pytest -q
 ```
-- Real-model integration test (executes actual `all-MiniLM-L6-v2` load/index/query, 384-dim): `set RUN_REAL_MODEL_TESTS=1 && python -m pytest tests/test_knowledge_real_model.py -q -s`
-- To run the suite against PostgreSQL (when available): set `DATABASE_URL` to a PostgreSQL URL and ensure `psycopg[binary]` is installed (M2 migration/runtime on Postgres not yet verified).
+- Chat tests (mocked LLM/retrieval): `python -m pytest tests/test_chat.py -q`
+- Real-model integration test (`all-MiniLM-L6-v2`, 384-dim): `set RUN_REAL_MODEL_TESTS=1 && python -m pytest tests/test_knowledge_real_model.py -q -s`
+- PostgreSQL/Neon runtime and deployment remain unverified.
 
 ## Key docs
 - `docs/PROJECT_BRIEF.md`

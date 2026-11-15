@@ -196,5 +196,38 @@ Chronological engineering record. Each milestone documents intended work, implem
 - **Tested and failed:** none in final verification (earlier 3 rate-limit-induced test failures in full-suite context resolved via test isolation fix).
 - **Not tested:** PostgreSQL/Neon runtime for migrations/tests; Render/Neon deployment; exhaustive HTTP/upload edge cases; true RSS/install/startup on target free-tier host.
 - **Deferred:** dependency upgrade/remediation beyond documented limitation, Postgres/Neon runtime verification, deployment verification, M3+ features.
-- **Commit:** pending in this work session (to be recorded on commit).
-- **GATE:** stop after M2.1; **no M3 started**; await explicit approval before M3.
+- **Commit:** `e77b3452f1c1edc5e2595731aa87995020be8b03` — "M2.1: harden CSRF and dependency compatibility" (working tree clean).
+- **GATE:** M2.1 complete; explicit approval received to proceed to M3 (2026-11-15).
+
+## 2026-11-15 — M3 started (basic AI support agent, in progress)
+
+### Intended work
+- Implement M3 per approved plan (no M4+): LLM provider abstraction (Groq primary, Gemini fallback, quota/error handling, mockable), grounded/cited RAG responses with insufficient-evidence behavior, conversation/message persistence APIs (create/list/get, customer-scoped), chat endpoint integrating M2 retrieval (approved-only) + LLM, basic customer chat frontend (send/receive, history, loading/streaming if feasible, citations, errors), tests with mocked LLM/retrieval for grounded behavior/continuity/citations.
+
+### Boundaries
+- No order/refund/ticket/escalation tools, no agent orchestration beyond basic RAG answer flow, no conversation memory dashboards (M4/M5+). No paid dependencies; Groq/Gemini usage config-driven with graceful fallback/mocked tests.
+
+### Implemented (backend + frontend scaffold)
+- **LLM abstraction:** `backend/app/services/llm/{base,providers,factory}.py` — provider interface, Groq/Gemini HTTP implementations (config-driven keys/models/timeouts), mock provider, fallback chain and safe unavailable/quota-aware response handling.
+- **Conversation/chat services:** `backend/app/services/chat/{conversation_service,rag_chat}.py` — server-side customer resolution/scoping, conversation create/list/get, message persistence with citations/metadata, M2 retrieval (approved-only) + grounded prompt assembly, LLM generation, insufficient-evidence cautious/clarifying behavior and citation handling.
+- **API/schemas:** `backend/app/schemas/chat.py`, `backend/app/api/routes/chat.py` (`POST /chat`, `POST/GET /conversations`, `GET /conversations/{id}`, customer-only + ownership checks), router registration in `backend/app/main.py`; CSRF exemption added for `/auth/login` entry point to allow re-login/session establishment with existing cookie context.
+- **Frontend scaffold:** `frontend/` Vite+React app (`package.json`, `vite.config.js`, `index.html`, `src/*`) with login, conversation list/history, chat send/receive, citations display, loading/error states (no streaming; dev proxy to backend).
+- **Tests:** `backend/tests/test_chat.py` (mocked LLM/retrieval); global rate-limiter reset added in `backend/tests/conftest.py` for test isolation.
+
+### Verification (actual)
+- `cd backend && PYTHONPATH=. python -m pytest tests/test_chat.py -q` → **4 passed in 3.96s**.
+- `cd backend && PYTHONPATH=. python -m pytest -q` (full regression M1+M2+M2.1+M3) → **39 passed, 961 warnings in 45.80s** (all warnings: external `chromadb` `PydanticDeprecatedSince211`).
+
+### Limitations / not fully verified
+- **Frontend:** source scaffolded; `npm install`/`npm run build`/runtime **not verified** in this environment.
+- **Live LLM providers:** Groq/Gemini real API calls, model IDs/quotas/tooling behavior **not verified** (mocked in tests; keys config-driven).
+- **Retrieval grounding quality:** depends on approved knowledge corpus and M2 retrieval quality; no relevance-threshold gating beyond empty-result handling (M3 basic).
+- **PostgreSQL/Neon & deployment:** not verified.
+- **No M4+ features:** no order/refund/ticket/escalation tools, no agent orchestration/KARC tool loop, no memory dashboards.
+
+### M3 status (record)
+- **Implemented:** yes (local backend + tests, frontend scaffold).
+- **Tested and passed:** chat tests and full backend regression (39 passed).
+- **Not tested:** frontend build/runtime, live LLM provider integration, Postgres/Neon, deployment.
+- **Deferred:** M4+ (tools, orchestration, tickets/escalations, memory, dashboards, evaluation/ops hardening).
+- **GATE:** M3 complete/reported; **stop before M4**, awaiting explicit approval. No M4 started.

@@ -83,15 +83,16 @@
 **Exit criteria met (local):** functional ingestion/retrieval/lifecycle via Chroma+BM25+RRF with source attribution, durable DB as source of truth, rebuildable/consistent indexes, admin-only management, approved-only retrieval filtering, automated tests passing (including executed real-model verification) and measured retrieval evaluation recorded, reranker OFF. **Remaining (deferred/untested):** live Postgres/Neon migration+runtime, Render Free actual RSS/install/startup, HTTP admin endpoint integration coverage, broader PDF corpus, relevance-threshold gating for no-answer cases, concurrency/crash-recovery stress. **GATE: M2 complete/reported, stop before M3.**
 
 ## M3 — Basic AI Support Agent
+**Status:** implemented and verified locally (backend + tests, 2026-11-15). Frontend source scaffolded (build/runtime not verified in this environment). **Stop after M3; no M4 without explicit approval.**
 **Goal:** grounded conversational support (no full tool suite yet beyond basics if needed).
-- [ ] LLM provider abstraction with switching and quota/error handling.
-- [ ] Prompt/system instructions for grounded, cited answers; insufficient-info behavior.
-- [ ] Conversation persistence (create/list/get, messages), context loading/windowing.
-- [ ] RAG answer generation with source references; clarifying questions when required.
-- [ ] Basic customer chat frontend (send/receive, history, loading/streaming if feasible, citations, errors).
-- [ ] Tests: grounded response behavior (mocked LLM/retrieval), conversation continuity, citation presence.
+- [x] LLM provider abstraction with switching and quota/error handling (`app/services/llm/*`: Groq/Gemini HTTP providers, mock provider, fallback and safe unavailable response; config-driven).
+- [x] Prompt/system instructions for grounded, cited answers; insufficient-info behavior (context-only answering, hedge/clarification when evidence missing).
+- [x] Conversation persistence (create/list/get, messages), context loading/windowing, server-side customer scoping/ownership.
+- [x] RAG answer generation with source references/citations via M2 retrieval (approved-only) + LLM; clarifying/cautious response when no relevant evidence.
+- [x] Basic customer chat frontend scaffold (React/Vite): login, conversation list/history, send/receive, citations, loading/error states (streaming not implemented; request/response flow).
+- [x] Tests: grounded response behavior (mocked LLM/retrieval), conversation continuity, citation presence, insufficient-evidence handling, authz/ownership checks.
 
-**Exit criteria:** customer can ask policy questions and receive grounded/cited or appropriately cautious responses; conversations persist.
+**Exit criteria met (local/backend):** customer can ask policy questions and receive grounded/cited or appropriately cautious responses; conversations persist. No M4 tools/orchestration. **Remaining:** frontend npm build/runtime verification, live Groq/Gemini provider calls, Postgres/Neon runtime, deployment verification. **GATE: M3 complete/reported, stop before M4.**
 
 ## M4 — Tools and Agent Orchestration
 **Goal:** controlled single-agent workflow with 4 core tools and safety.

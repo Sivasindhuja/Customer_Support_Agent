@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes.auth import router as auth_router
+from app.api.routes.chat import router as chat_router
 from app.api.routes.health import router as health_router
 from app.api.routes.knowledge import router as knowledge_router
 from app.core.config import get_settings
@@ -84,10 +85,15 @@ class CSRFMiddleware(BaseHTTPMiddleware):
     - Requires a valid X-CSRF-Token matching the active DB-backed session.
     - If no session cookie is present, does not block (allows future non-cookie auth).
     - Unauthenticated/invalid cookie sessions are rejected for unsafe requests.
+    - Auth entry points (e.g. login) are exempt to allow establishing a session.
     """
+
+    EXEMPT_PATHS = {"/auth/login", "/auth/register"}
 
     async def dispatch(self, request: Request, call_next):
         if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return await call_next(request)
+        if request.url.path in self.EXEMPT_PATHS:
             return await call_next(request)
 
         settings = get_settings()
@@ -133,3 +139,4 @@ app.state._rate_limit_events = None  # set lazily via middleware lookup helper i
 app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(knowledge_router)
+app.include_router(chat_router)

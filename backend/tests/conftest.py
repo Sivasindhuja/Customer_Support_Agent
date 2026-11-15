@@ -79,3 +79,31 @@ def client(db_engine):
         yield c
     app.dependency_overrides.clear()
 
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter_state():
+    # Best-effort reset of in-memory login/mutation rate limiter between tests.
+    try:
+        from app.main import SimpleRateLimitMiddleware, app as _app
+        stack = getattr(_app, "middleware_stack", None)
+        seen = set()
+        while stack is not None and id(stack) not in seen:
+            seen.add(id(stack))
+            if isinstance(stack, SimpleRateLimitMiddleware) and hasattr(stack, "reset"):
+                stack.reset()
+            stack = getattr(stack, "app", None)
+    except Exception:
+        pass
+    yield
+    try:
+        from app.main import SimpleRateLimitMiddleware, app as _app
+        stack = getattr(_app, "middleware_stack", None)
+        seen = set()
+        while stack is not None and id(stack) not in seen:
+            seen.add(id(stack))
+            if isinstance(stack, SimpleRateLimitMiddleware) and hasattr(stack, "reset"):
+                stack.reset()
+            stack = getattr(stack, "app", None)
+    except Exception:
+        pass
+
