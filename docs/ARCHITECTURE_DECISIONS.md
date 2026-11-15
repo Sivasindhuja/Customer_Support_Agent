@@ -118,6 +118,11 @@
 - **Trade-offs:** binary blobs increase DB size vs not storing (but enable rebuild); rebuild-on-change favors consistency over incremental complexity; approved-only filtering at query time means indexes may contain non-approved chunks (admin visibility) but never return them to approved-only queries.
 - **Measured evidence (local):** 384-dim MiniLM embeddings, real-model index/query verified, hybrid eval Recall@K/MRR/Precision@K recorded (see `TESTING.md`).
 
+## ADR-016: CSRF enforcement for cookie-authenticated unsafe requests (M2.1, 2026-11-15)
+- **Decision:** enforce CSRF at application level via `CSRFMiddleware` for **all unsafe (non-GET/HEAD/OPTIONS) requests carrying a session cookie**. Middleware validates `X-CSRF-Token` against the active DB-backed session; missing/invalid token → 403, invalid/expired cookie session → 401. Requests without a session cookie are not blocked by this middleware (to preserve compatibility with potential future non-cookie authentication schemes).
+- **Rationale:** consistent protection for cookie-authenticated state changes (including admin knowledge-management endpoints) without relying on per-route decorators; complements existing session-based auth and server-side RBAC.
+- **Trade-offs:** middleware performs DB session lookup for unsafe cookie requests (acceptable for admin/mutating flows); explicit per-route `enforce_csrf` dependency remains compatible/redundant where present. HTTP-level integration tests added to verify behavior and prevent regressions.
+
 ## Open decisions (to validate during M3+ / deployment)
 - **Postgres/Neon runtime (carryover):** run M2 migration and full pytest on PostgreSQL/Neon; validate binary/`LargeBinary`, pooling, cold-resume.
 - **Render Free fit:** measure true RSS/install/startup on target image (M2 recorded indicative local timings/sizes only).

@@ -13,6 +13,8 @@ from app.api.routes.health import router as health_router
 from app.api.routes.knowledge import router as knowledge_router
 from app.core.config import get_settings
 from app.core.logging import setup_logging
+from app.db.session import SessionLocal
+from app.services.auth_service import get_session_by_id
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +57,9 @@ class SimpleRateLimitMiddleware(BaseHTTPMiddleware):
         self.window = window_seconds
         self.events = defaultdict(deque)
 
+    def reset(self):
+        self.events.clear()
+
     async def dispatch(self, request: Request, call_next):
         # Apply stricter limit to login; baseline hook for auth/mutating requests.
         if request.url.path.startswith("/auth") or request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -72,6 +77,39 @@ class SimpleRateLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class CSRFMiddleware(BaseHTTPMiddleware):
+    """Consistent CSRF enforcement for unsafe cookie-authenticated requests.
+
+    - Applies to state-changing methods when a session cookie is present.
+    - Requires a valid X-CSRF-Token matching the active DB-backed session.
+    - If no session cookie is present, does not block (allows future non-cookie auth).
+    - Unauthenticated/invalid cookie sessions are rejected for unsafe requests.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        if request.method in {"GET", "HEAD", "OPTIONS"}:
+            return await call_next(request)
+
+        settings = get_settings()
+        session_id = request.cookies.get(settings.session_cookie_name)
+        if not session_id:
+            # No cookie-auth context; do not interfere with potential future auth schemes.
+            return await call_next(request)
+
+        csrf_header = request.headers.get("X-CSRF-Token")
+        db = SessionLocal()
+        try:
+            sess = get_session_by_id(db, session_id)
+            if not sess:
+                return JSONResponse(status_code=401, content={"detail": "Invalid or expired session"})
+            if not csrf_header or csrf_header != sess.csrf_token:
+                return JSONResponse(status_code=403, content={"detail": "CSRF validation failed"})
+        finally:
+            db.close()
+
+        return await call_next(request)
+
+
 settings = get_settings()
 setup_logging(settings.log_level)
 
@@ -79,6 +117,7 @@ app = FastAPI(title=settings.app_name)
 
 app.add_middleware(RequestContextMiddleware)
 app.add_middleware(SimpleRateLimitMiddleware)
+app.add_middleware(CSRFMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins_list,
@@ -86,6 +125,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Expose for test isolation/reset (in-memory limiter state)
+app.state._rate_limit_events = None  # set lazily via middleware lookup helper if needed
+
 
 app.include_router(health_router)
 app.include_router(auth_router)

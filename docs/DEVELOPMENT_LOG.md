@@ -166,3 +166,35 @@ Chronological engineering record. Each milestone documents intended work, implem
 - **PostgreSQL/Neon runtime verification:** pending.
 - **Deployment verification:** pending.
 - **Next:** **GATE — stop after M2; await review/approval before M3.** No M3 work started.
+
+## 2026-11-15 — M2.1 approved (security & compatibility hardening, in progress)
+
+### Intended work
+- Harden CSRF enforcement for unsafe cookie-authenticated knowledge-management endpoints (consistent app-level policy), add HTTP API integration tests (authz/CSRF/data-not-modified), investigate ChromaDB/Pydantic warning compatibility, review M2 migration safety, update docs, run full verification, commit. No new product features, no M3.
+
+### Planned checks/fixes
+- **CSRF:** enforce valid session + valid `X-CSRF-Token` for unsafe cookie-authenticated requests; reject missing/invalid CSRF (403), unauthenticated (401), non-admin roles (403); keep safe GETs working; avoid breaking future non-cookie auth.
+- **Tests:** endpoint-level integration coverage for admin/customer/support-agent/unauthenticated cases and CSRF variants with state-change assertions.
+- **Deps:** inspect `chromadb==0.5.23`/`pydantic==2.12.5` warning source (`PydanticDeprecatedSince211`), attempt safe compatible adjustment if justified, otherwise document limitation.
+- **Migration:** review `bcc5b3de57a6` non-nullable additions without server defaults; apply corrective new migration only if needed. Postgres/Neon runtime verification remains deferred.
+
+### Implemented
+- **CSRF hardening:** added app-level `CSRFMiddleware` in `backend/app/main.py` to enforce CSRF for unsafe requests when a session cookie is present (valid active session + matching `X-CSRF-Token` required; 403 on missing/invalid token, 401 on invalid/expired cookie session). No blocking when no session cookie is present (future non-cookie auth compatibility). Existing admin RBAC on knowledge routes preserved.
+- **API integration tests:** added `backend/tests/test_knowledge_api.py` (HTTP-level, fake embeddings + temp indexes) covering valid/invalid/missing CSRF for upload/delete/approve/re-ingest/rebuild, customer/support-agent/unauthenticated rejection, safe GETs, and rejected-request no-state-change assertions.
+- **Migration review:** `bcc5b3de57a6` upgrade/downgrade/upgrade cycle executed on disposable SQLite DB (`data/m21_cycle.db`) — **PASS**, head restored to `bcc5b3de57a6`. Finding: non-nullable `knowledge_documents.is_approved` and `index_generation` added without server defaults; safe for expected empty-knowledge upgrade path but potentially unsafe for pre-existing populated `knowledge_documents` rows. No rewrite/corrective migration added (committed history preserved).
+- **Dependency investigation:** confirmed `chromadb==0.5.23` with `pydantic==2.12.5`/`pydantic-core==2.41.5` emits `PydanticDeprecatedSince211` from `chromadb/types.py` (instance `model_fields` access). All pytest warnings in suite belong to this external category. No safe in-range/chromadb-compatible adjustment applied in-session (environment has mixed dependency constraints; downgrade/upgrade risks not justified indiscriminately); existing versions retained and limitation documented.
+
+### Verification (actual)
+- `cd backend && PYTHONPATH=. python -m pytest tests/test_knowledge_api.py -q` → **8 passed, 155 warnings in 6.10s** (initial); previously failed 3 tests in full-suite context due to in-memory login rate-limit accumulation were fixed by test isolation/reset and passed on rerun (**3 passed**).
+- `cd backend && PYTHONPATH=. RUN_REAL_MODEL_TESTS=1 python -m pytest tests/test_knowledge_real_model.py -q -s` → **1 passed, 15 warnings in 42.61s**. `REAL_MODEL_METRICS {"model_load_and_first_embed_s":31.8581,"ingest_s":8.6952,"query_s":0.2208,"tracemalloc_current_mb":169.3,"tracemalloc_peak_mb":169.33,"embedding_dim":384,"chunk_count":1}`.
+- Migration cycle (disposable SQLite): `alembic upgrade head` / `downgrade base` / `upgrade head` / `current` → **PASS** (head `bcc5b3de57a6`).
+- `cd backend && PYTHONPATH=. python -m pytest -q` (full regression, M1+M2+M2.1) → **35 passed, 961 warnings in 36.74s**. All warnings: `PydanticDeprecatedSince211` from `chromadb/types.py` (external dependency deprecation).
+
+### M2.1 status (record)
+- **Implemented:** yes (CSRF hardening, API integration tests, migration/dependency review, docs).
+- **Tested and passed:** knowledge API integration tests, real-model integration re-run, migration upgrade/downgrade cycle (SQLite disposable), full regression suite.
+- **Tested and failed:** none in final verification (earlier 3 rate-limit-induced test failures in full-suite context resolved via test isolation fix).
+- **Not tested:** PostgreSQL/Neon runtime for migrations/tests; Render/Neon deployment; exhaustive HTTP/upload edge cases; true RSS/install/startup on target free-tier host.
+- **Deferred:** dependency upgrade/remediation beyond documented limitation, Postgres/Neon runtime verification, deployment verification, M3+ features.
+- **Commit:** pending in this work session (to be recorded on commit).
+- **GATE:** stop after M2.1; **no M3 started**; await explicit approval before M3.

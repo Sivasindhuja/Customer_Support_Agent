@@ -47,6 +47,17 @@
 
 ## M2 — Knowledge and Retrieval
 **Status:** implemented and verified locally (2026-11-15). **Stop after M2; no M3 without explicit approval.**
+
+## M2.1 — Security & Compatibility Hardening
+**Status:** implemented and verified locally (2026-11-15). Focused hardening only; no new product features, **no M3 started**.
+
+**Implemented:**
+- [x] **CSRF (consistent app-level policy):** added `CSRFMiddleware` enforcing valid active session + `X-CSRF-Token` for **unsafe cookie-authenticated requests** (session cookie present). Missing/invalid CSRF → 403; invalid/expired cookie session on unsafe request → 401. Safe GET/HEAD/OPTIONS unaffected. If no session cookie is present, middleware does not block (to avoid breaking potential future non-cookie auth). Admin knowledge routes remain server-side admin-only (`require_roles("admin")`).
+- [x] **HTTP API integration tests:** `backend/tests/test_knowledge_api.py` (8 passed) covering admin upload/delete/approve/re-ingest/rebuild valid+invalid/missing CSRF, customer/support-agent and unauthenticated rejection, safe GETs, and verification that rejected requests do not modify data/state.
+- [x] **Migration safety review:** `bcc5b3de57a6` upgrade/downgrade/upgrade cycle passed on disposable empty SQLite (head restored). Identified edge case: non-nullable `is_approved`/`index_generation` added without server defaults could be unsafe for pre-existing populated `knowledge_documents`; expected M1→M2 path had no knowledge population. No corrective migration added (committed history preserved). Postgres/Neon runtime behavior remains unverified.
+- [x] **Dependency warning investigation:** installed `chromadb==0.5.23`, `pydantic==2.12.5` produce `PydanticDeprecatedSince211` (instance `model_fields` access in chromadb) — all pytest warnings are this external category. No safe in-range adjustment identified in-session; versions retained and limitation documented (prefer compatible adjustment when clean target env/dependency graph allows; suppression avoided as primary fix).
+
+**Verification (M2.1):** knowledge API tests **8 passed**; real-model integration **1 passed** (re-run, 384-dim/cached relevance verified); migration cycle **PASS** (SQLite disposable DB); full regression **35 passed, 961 warnings** (all external chromadb/pydantic deprecation). **GATE: stop after M2.1; await explicit approval before M3.**
 **Goal:** functional knowledge ingestion and hybrid retrieval subsystem (documents → extraction → chunking → embeddings → Chroma semantic + BM25 keyword → RRF hybrid retriever with source attribution). AI agent/LLM/chat/tools/memory/dashboards remain out of scope (M3+).
 
 **Adjustments satisfied (evidence recorded):**
