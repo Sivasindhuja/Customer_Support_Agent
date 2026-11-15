@@ -106,15 +106,16 @@
 - [x] **Docs + final verification/commit:** docs updated; full backend regression passed. No M4.
 
 ## M4 — Tools and Agent Orchestration
+**Status:** implemented and verified locally (2026-11-15). **Stop after M4; no M5 without explicit approval.**
 **Goal:** controlled single-agent workflow with 4 core tools and safety.
-- [ ] Tool schemas/registry: `lookup_order`, `check_refund_eligibility`, `create_support_ticket`, `escalate_to_human`.
-- [ ] Server-side authorization, **customer isolation derived from session (never LLM/client identity)**, input validation, timeouts, bounded retries, structured errors, audit records.
-- [ ] Idempotency/deduplication for ticket/escalation creation; `check_refund_eligibility` deterministic and non-refunding.
-- [ ] Orchestrator: intent/capability routing, evidence gating, multi-signal escalation decisions, step/tool/token limits.
-- [ ] Integrate tools into chat flow with validated results and user-facing states (order/ticket/escalation refs).
-- [ ] Tests: each tool correctness/authz, isolation (cross-customer denied), idempotent retries, escalation triggers, prompt-injection-resistant tool args.
+- [x] Tool schemas/registry: `lookup_order`, `check_refund_eligibility`, `create_support_ticket`, `escalate_to_human` (`backend/app/services/agent/{schemas,tools,executor,orchestrator}.py`).
+- [x] Server-side authorization, **customer isolation derived from session (never LLM/client identity)**, input validation (Pydantic schemas), timeouts/bounded retries (executor), structured errors/results, `ToolExecution` and `AuditEvent` records.
+- [x] Idempotency/deduplication for ticket/escalation creation (scoped keys + existing-record reuse); `check_refund_eligibility` deterministic and non-refunding (eligibility check only, no state change/refund issuance).
+- [x] Orchestrator: deterministic intent/capability routing and arg extraction for supported tool scenarios, RAG fallback for grounded Q&A, clarify-on-missing-slots, escalation decisions/states, step/tool bounds; prompt-injection-resistant execution (validated args, server-side ownership/identity).
+- [x] Integrated into chat flow (`/chat` via `AgentOrchestrator`) with validated results and user-facing states/refs (order/ticket/escalation) plus persisted assistant metadata.
+- [x] Tests: tool correctness/authz, cross-customer isolation, idempotent retries/dedup, escalation triggers and idempotency, prompt-injection-resistant arg handling, end-to-end chat tool scenarios and audit/tool-execution records.
 
-**Exit criteria:** end-to-end tool scenarios (lookup, eligibility, ticket, escalation) work safely and are auditable.
+**Exit criteria met (local):** end-to-end tool scenarios (lookup, eligibility, ticket, escalation) work safely and are auditable in SQLite test/dev environment. **Remaining (deferred/untested):** live LLM-driven tool selection, Postgres/Neon runtime, deployment verification, broader adversarial/prompt-injection evaluation, support dashboard/human-in-the-loop UI (M5). **GATE: M4 complete/reported, stop before M5.** No M5 started.
 
 ## M5 — Memory and Support Dashboard
 **Goal:** episodic/customer context and human-in-the-loop workflows.

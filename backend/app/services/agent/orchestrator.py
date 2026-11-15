@@ -1,0 +1,222 @@
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional, Tuple
+
+from sqlalchemy.orm import Session
+
+from app.models.entities import User
+from app.services.agent.executor import ToolExecutor
+from app.services.agent.schemas import ToolResult
+from app.services.agent.tools import ToolContext
+from app.services.chat import conversation_service
+from app.services.chat.rag_chat import RAGChatService
+
+logger = logging.getLogger(__name__)
+
+ORDER_RE = re.compile(r"\bORD-\d{3,}\b", re.IGNORECASE)
+TICKET_RE = re.compile(r"\bTKT-[A-Z0-9]{4,}\b", re.IGNORECASE)
+
+
+@dataclass
+class OrchestratorDecision:
+    action: str  # rag|tool|escalate|respond
+    tool_name: Optional[str] = None
+    tool_args: Dict[str, Any] = field(default_factory=dict)
+    reason: Optional[str] = None
+
+
+class AgentOrchestrator:
+    def __init__(self, rag_service: Optional[RAGChatService] = None, executor: Optional[ToolExecutor] = None):
+        self.rag = rag_service or RAGChatService()
+        self.executor = executor or ToolExecutor()
+
+    def _extract_order_number(self, text: str) -> Optional[str]:
+        m = ORDER_RE.search(text or "")
+        return m.group(0).upper() if m else None
+
+    def _detect_intent(self, text: str) -> OrchestratorDecision:
+        t = (text or "").strip()
+        tl = t.lower()
+        order = self._extract_order_number(t)
+
+        # Explicit escalation / human request
+        if any(k in tl for k in ["talk to a human", "human agent", "real person", "escalate", "speak to support agent", "contact support agent"]):
+            return OrchestratorDecision(action="tool", tool_name="escalate_to_human", tool_args={
+                "reason": "customer_requested_human",
+                "summary": t[:500] or "Customer requested human assistance.",
+                "queue": "general",
+                "idempotency_key": None,
+            }, reason="explicit_human_request")
+
+        # Refund eligibility (must not issue refund)
+        if "refund" in tl and any(k in tl for k in ["eligible", "eligibility", "can i get", "am i eligible", "qualify", "refund for"]):
+            if order:
+                return OrchestratorDecision(action="tool", tool_name="check_refund_eligibility", tool_args={"order_number": order, "reason": t[:300]}, reason="refund_eligibility_request")
+            # needs order number - respond asking for it (handled by caller as clarify)
+            return OrchestratorDecision(action="respond", reason="refund_missing_order", tool_args={"clarify": "refund_order"})
+
+        # Order lookup / status / tracking
+        if order and any(k in tl for k in ["order", "where is", "status", "track", "tracking", "delivery", "shipped", "arrive", "lookup", "details"]):
+            return OrchestratorDecision(action="tool", tool_name="lookup_order", tool_args={"order_number": order}, reason="order_lookup_request")
+        if any(k in tl for k in ["lookup order", "check my order", "order status", "track my order", "where is my order"]):
+            if order:
+                return OrchestratorDecision(action="tool", tool_name="lookup_order", tool_args={"order_number": order}, reason="order_lookup_request")
+            return OrchestratorDecision(action="respond", reason="order_missing_number", tool_args={"clarify": "order_number"})
+
+        # Create support ticket
+        if any(k in tl for k in ["create a ticket", "create ticket", "open a ticket", "open ticket", "support ticket", "file a ticket"]):
+            category = "general"
+            if "refund" in tl: category = "refund"
+            elif "delivery" in tl or "shipping" in tl: category = "shipping"
+            elif "damaged" in tl or "broken" in tl: category = "damaged_item"
+            return OrchestratorDecision(action="tool", tool_name="create_support_ticket", tool_args={
+                "category": category,
+                "description": t[:1000] or "Customer requested support ticket.",
+                "order_number": order,
+            }, reason="ticket_request")
+
+        # Default: RAG/grounded answer path
+        return OrchestratorDecision(action="rag", reason="default_rag")
+
+    def _format_tool_response(self, decision: OrchestratorDecision, result: ToolResult, user_text: str) -> Tuple[str, Dict[str, Any]]:
+        meta: Dict[str, Any] = {
+            "orchestrator_action": decision.action,
+            "tool": result.tool,
+            "tool_state": result.state,
+            "tool_ok": result.ok,
+            "tool_refs": result.refs,
+            "tool_error_code": result.error_code,
+        }
+        if result.ok:
+            # user-friendly composition including validated result
+            if result.tool == "lookup_order":
+                d = result.data
+                items = d.get("items") or []
+                items_txt = "; ".join([f"{i.get('quantity',1)}x {i.get('product_name','item')} ({i.get('sku','')})" for i in items]) or "No items listed."
+                content = (
+                    f"**Order {d.get('order_number')}**\n"
+                    f"- Status: {d.get('status')}\n"
+                    f"- Payment: {d.get('payment_status')}\n"
+                    f"- Shipping: {d.get('shipping_status') or 'N/A'}\n"
+                    f"- Order date: {d.get('order_date') or 'N/A'}\n"
+                    f"- Delivered at: {d.get('delivered_at') or 'N/A'}\n"
+                    f"- Expected delivery: {d.get('expected_delivery_date') or 'N/A'}\n"
+                    f"- Total: {d.get('currency','USD')} {d.get('total_amount')}\n"
+                    f"- Items: {items_txt}"
+                )
+            elif result.tool == "check_refund_eligibility":
+                d = result.data
+                verdict = "eligible" if d.get("eligible") else "not eligible"
+                content = (
+                    f"Refund eligibility for **{d.get('order_number')}**: **{verdict}**.\n"
+                    f"- Reason: {d.get('reason')}\n"
+                    f"- Policy window: {d.get('policy_window_days')} days from delivery\n"
+                    f"- Note: {d.get('note')}"
+                )
+            elif result.tool == "create_support_ticket":
+                d = result.data
+                dup = " (existing ticket returned)" if d.get("deduplicated") else ""
+                content = f"Support ticket **{d.get('ticket_number')}** ({d.get('status')}){dup}. Category: {d.get('category','general')}."
+            elif result.tool == "escalate_to_human":
+                d = result.data
+                dup = " (already escalated)" if d.get("deduplicated") else ""
+                content = f"Escalation **{d.get('escalation_id')}** created{dup}. Status: {d.get('status')}, queue: {d.get('queue')}. A human support agent will follow up."
+            else:
+                content = result.user_message or "Request completed."
+            meta["citations"] = []
+            return content, meta
+
+        # tool error / denied - respond safely
+        if result.error_code == "not_found":
+            content = result.user_message or "I couldn't find that information for your account. Please check the details and try again."
+        elif result.error_code == "validation_error":
+            content = "I couldn't complete that request because the provided details were invalid. Please check and try again."
+        elif result.error_code == "timeout":
+            content = "That request took too long to complete. Please try again in a moment."
+        else:
+            content = result.user_message or "I couldn't complete that request right now. If you'd like, I can connect you with a human support agent."
+        meta["citations"] = []
+        return content, meta
+
+    def handle(self, db: Session, user: User, message_text: str, conversation_id: Optional[str] = None) -> Dict[str, Any]:
+        """Main M4 entry point: routes to tools or RAG, persists messages, returns chat-shaped result."""
+        customer = conversation_service.get_customer_for_user(db, user)
+        if not customer:
+            raise PermissionError("Authenticated user is not linked to a customer account")
+
+        # Intent/capability routing (deterministic, injection-resistant arg extraction)
+        decision = self._detect_intent(message_text)
+        if decision.action == "rag":
+            # Delegate to M3 RAG flow (handles conversation resolution + persistence)
+            return self.rag.answer(db, user, message_text, conversation_id=conversation_id)
+
+        # resolve/create conversation for tool/clarify paths
+        conv = None
+        if conversation_id:
+            conv = conversation_service.get_conversation_for_customer(db, conversation_id, customer.id)
+            if not conv:
+                raise LookupError("Conversation not found")
+        if conv is None:
+            conv = conversation_service.create_conversation(db, customer.id)
+
+        # persist user message
+        user_msg = conversation_service.add_message(db, conv.id, "customer", message_text)
+
+        steps = 1
+        max_steps = self.executor.max_steps
+        provider = model = None
+        fallback_used = False
+        assistant_meta: Dict[str, Any] = {}
+
+        if decision.action == "respond":
+            clarify = decision.tool_args.get("clarify")
+            if clarify == "refund_order":
+                answer_text = "I can check refund eligibility for a specific order. Please provide your order number (for example, ORD-10001)."
+            elif clarify == "order_number":
+                answer_text = "I can look up an order for you. Please provide your order number (for example, ORD-10001)."
+            else:
+                answer_text = "Could you share a bit more detail so I can help?"
+            assistant_meta = {"orchestrator_action": "clarify", "reason": decision.reason, "citations": []}
+
+        elif decision.action == "tool" and decision.tool_name and steps <= max_steps:
+            ctx = ToolContext(db=db, user=user, customer=customer, conversation_id=conv.id, message_id=user_msg.id)
+            # enforce deterministic idempotency defaults per conversation for create/escalate
+            if decision.tool_name == "create_support_ticket":
+                decision.tool_args.setdefault("idempotency_key", f"conv:{conv.id}:ticket:auto")
+            if decision.tool_name == "escalate_to_human":
+                decision.tool_args.setdefault("idempotency_key", f"conv:{conv.id}:escalation:open")
+                if not decision.tool_args.get("summary") or decision.tool_args.get("summary") == message_text[:500]:
+                    decision.tool_args["summary"] = (message_text or decision.tool_args.get("summary") or "Escalation requested")[:500]
+            result = self.executor.execute(ctx, decision.tool_name, decision.tool_args)
+            answer_text, assistant_meta = self._format_tool_response(decision, result, message_text)
+
+            # escalation decision: if tool failed in critical way, suggest escalation (no auto-loop)
+            if not result.ok and decision.tool_name in {"lookup_order", "check_refund_eligibility"} and result.error_code in {"timeout", "execution_error"}:
+                assistant_meta["suggest_escalation"] = True
+        else:
+            # safety fallback
+            answer_text = "I couldn't complete that request within the allowed steps. If you need help, I can escalate this to a human support agent."
+            assistant_meta = {"orchestrator_action": "limit_fallback", "citations": []}
+
+        asst_msg = conversation_service.add_message(
+            db, conv.id, "assistant", answer_text,
+            citations=assistant_meta.get("citations", []),
+            metadata=assistant_meta,
+        )
+        db.refresh(conv)
+        return {
+            "conversation": conv,
+            "user_message": user_msg,
+            "assistant_message": asst_msg,
+            "citations": [],
+            "insufficient_evidence": False,
+            "provider": provider,
+            "model": model,
+            "fallback_used": fallback_used,
+            "tool_state": assistant_meta.get("tool_state"),
+            "tool_refs": assistant_meta.get("tool_refs", {}),
+        }

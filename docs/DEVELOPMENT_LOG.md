@@ -257,4 +257,36 @@ Chronological engineering record. Each milestone documents intended work, implem
 - **Tested and failed:** initial full-suite run failed on chat continuity due to message timestamp ordering nondeterminism; **fixed** and suite passed on re-run.
 - **Not tested:** browser-automated UI/console/network checks, live Groq/Gemini provider APIs (no credentials), Postgres/Neon runtime, deployment.
 - **Deferred:** M4+ features, dependency vulnerability remediation, live-provider and deployment verification.
-- **GATE:** M3.1 complete; **no M4 started**. Commit pending.
+- **Commit:** `a1d008ec627a9ae1f6ef516e57d9705d39a0e734` — "M3.1: verify frontend build/proxy, integration flow, and security checks" (working tree clean).
+- **GATE:** M3.1 complete; explicit approval received to proceed to M4 (2026-11-15).
+
+## 2026-11-15 — M4 started (tools and agent orchestration, in progress)
+
+### Intended work
+- Implement M4 per plan (no M5+): 4 core tools (`lookup_order`, `check_refund_eligibility`, `create_support_ticket`, `escalate_to_human`) with strict schemas/validation, server-side authz and customer isolation (session-derived only), timeouts/bounded retries/structured errors, audit and tool execution records; idempotent ticket/escalation creation; deterministic non-refunding refund eligibility; orchestrator with intent/capability routing, evidence gating, escalation decisions, and limits; integrate into chat flow with validated results and user-facing states; tests for correctness/authz/isolation/idempotency/escalation/prompt-injection-resistant args.
+
+### Boundaries
+- No memory, dashboards, evaluation/observability UI, or deployment hardening (M5+). No paid dependencies.
+
+### Implemented
+- **Tool layer:** `backend/app/services/agent/{schemas,tools,executor}.py` — strict Pydantic arg schemas and validated results for `lookup_order`, `check_refund_eligibility` (deterministic, non-refunding), `create_support_ticket`, `escalate_to_human`; `ToolContext` with server-side authenticated user/customer; customer/order/conversation ownership checks; idempotent ticket/escalation creation (scoped keys + dedup reuse); `ToolExecution` and `AuditEvent` recording; timeout/retry-capable executor wrapper with structured outcomes.
+- **Orchestrator:** `backend/app/services/agent/orchestrator.py` — deterministic intent/capability routing and safe arg extraction for supported tool requests, clarify behavior for missing required slots (e.g. order number), RAG fallback for grounded Q&A, escalation/tool state metadata, step-bounded handling, and prompt-injection-resistant execution (LLM/user text not trusted for identity/ownership; validated args only).
+- **Chat integration:** `backend/app/api/routes/chat.py` now routes customer chat through `AgentOrchestrator` (tool actions or M3 RAG path) returning validated states/refs in assistant metadata while preserving grounded response behavior.
+- **Tests:** `backend/tests/test_agent_tools.py` (9 passed), `backend/tests/test_agent_orchestration.py` (7 passed).
+
+### Verification (actual)
+- `cd backend && PYTHONPATH=. python -m pytest tests/test_agent_tools.py tests/test_agent_orchestration.py -q` → **16 passed**.
+- `cd backend && PYTHONPATH=. python -m pytest -q` (full regression M1+M2+M2.1+M3+M4) → **55 passed, 961 warnings in 34.29s** (all warnings: external `chromadb` `PydanticDeprecatedSince211`).
+
+### Limitations / not fully verified
+- **Orchestration:** deterministic/rule-based routing for M4 tool scenarios (safe/testable); live LLM-driven tool selection/planning **not implemented/verified**.
+- **Adversarial coverage:** prompt-injection-resistant arg validation and isolation tested for key cases, but broader adversarial/jailbreak evaluation not exhaustive.
+- **PostgreSQL/Neon & deployment:** not verified.
+- **M5+ scope excluded:** no episodic/semantic memory, no support dashboard/ticket management UI or human takeover workflows beyond escalation records/state.
+
+### M4 status (record)
+- **Implemented:** yes (local backend + tests).
+- **Tested and passed:** M4 tool/orchestration tests and full backend regression (55 passed).
+- **Not tested:** live LLM tool selection, Postgres/Neon runtime, deployment, exhaustive adversarial scenarios.
+- **Deferred:** M5+ (memory, support dashboard, human-in-the-loop UI/workflows, evaluation/observability, hardening/deployment).
+- **GATE:** M4 complete/reported; **stop before M5**, awaiting explicit approval. No M5 started.

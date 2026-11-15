@@ -17,7 +17,7 @@ from app.schemas.chat import (
     MessageOut,
 )
 from app.services.chat import conversation_service
-from app.services.chat.rag_chat import RAGChatService
+from app.services.agent.orchestrator import AgentOrchestrator
 
 router = APIRouter(tags=["chat"])
 
@@ -71,9 +71,9 @@ def get_conversation(conversation_id: str, db: Session = Depends(get_db), curren
 
 @router.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_roles("customer"))])
 def chat(body: ChatRequest, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    svc = RAGChatService()
+    svc = AgentOrchestrator()
     try:
-        result = svc.answer(db, current_user, body.message, conversation_id=body.conversation_id)
+        result = svc.handle(db, current_user, body.message, conversation_id=body.conversation_id)
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
     except LookupError as e:

@@ -43,7 +43,7 @@ set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -m uvico
 ```
 - Health: `GET http://localhost:8000/health`
 - Auth: `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` (CSRF required for unsafe cookie-auth requests; `/auth/login` exempt as auth entry point)
-- M3 chat (customer, session + CSRF for unsafe requests): `POST /conversations`, `GET /conversations`, `GET /conversations/{id}`, `POST /chat`
+- M3/M4 chat (customer, session + CSRF for unsafe requests): `POST /conversations`, `GET /conversations`, `GET /conversations/{id}`, `POST /chat` (grounded RAG + controlled tools: order lookup, refund eligibility check [non-refunding], support ticket creation, human escalation; server-side authz/isolation/audit)
 
 ### Run frontend (dev)
 ```bash
