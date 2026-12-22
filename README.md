@@ -1,87 +1,160 @@
-# AI-Powered E-Commerce Customer Support Agent
+# ShopAssist — AI E-Commerce Customer Support Agent
 
-AI-powered e-commerce customer support system (single-agent, KARC) with grounded RAG, controlled support tools, auditable actions, and human handoff.
+A single-agent, tool-using customer support web app for e-commerce workflows. It answers policy questions using approved knowledge (RAG), performs controlled account/order actions, and escalates to a human agent when needed.
 
-- Work directory: `E:i-ecommerce-support-agent`
-- Documentation: see `docs/`
-- Status (local, SQLite): M1-M4 implemented/verified; M5 memory+support handoff WIP present and passing local tests (**not deployed**; live Groq/Gemini/Neon/Render not verified in this workspace run).
-- Evidence: see `docs/EVALUATION_REPORT.md` (local measured test run) and `GET /metrics` for basic runtime counters.
+**Live demo:** https://customer-support-agent-mauve.vercel.app  
+**Backend API:** https://customer-support-agent-1-amei.onrender.com  
+**Health:** https://customer-support-agent-1-amei.onrender.com/health
 
-## Constraints
-- Free-tier-only target (no mandatory paid dependencies).
-- Single-agent, explicit orchestration (KARC).
-- SQLite local dev; Neon Postgres planned for durable deployment persistence.
-- **ChromaDB:** local/rebuildable vector index (M2+), **not** source of truth for business data.
-- Reranking optional/off by default; hybrid baseline (Chroma + BM25 + RRF) first.
+> Demo/prototype built under free-tier constraints. Mock e-commerce data is used (no real store/payment integrations).
 
-## M1–M3 local setup (Windows / PowerShell or bash)
+## Problem
+Customer support teams repeatedly handle the same requests: order status, return/refund policy questions, refund eligibility checks, and cases that need human review. Basic FAQ chatbots fail when the answer depends on account/order data or requires safe actions.
 
-Prereqs: Python 3.11+, pip, Node.js 18+ (for frontend dev). M2+ adds `chromadb`, `sentence-transformers`, `pypdf`, `rank-bm25`, `numpy` (heavier ML stack).
+## Users
+- **Customer:** asks support questions, checks own order status, checks refund eligibility, requests human help.
+- **Support agent / admin:** reviews escalated conversations, claims/replies/resolves cases, manages approved knowledge.
 
+## What the system does (input → output)
+**Input**
+- Authenticated chat message from a user.
+- Admin-uploaded knowledge documents (policy/help content).
+- Structured order/customer records (seeded mock data).
+
+**Output**
+- Grounded answer with source citations (when knowledge is used).
+- Tool-backed results (order lookup, refund-eligibility check).
+- Escalation/handoff state for human support.
+- Conversation history and limited saved memory (inspectable/deletable).
+
+## Implemented capabilities
+- **Single-agent orchestration (KARC-style):** knowledge retrieval + controlled tool use + memory + human handoff.
+- **RAG (hybrid):** BM25 + vector retrieval, citation-bearing responses.
+- **Vector search:** Chroma local vector index with Gemini embeddings API (no local sentence-transformers model required at runtime).
+- **Tools (controlled):**
+  - `lookup_order` (customer-scoped)
+  - `check_refund_eligibility` (**check only**, does not issue refunds)
+  - `create_support_ticket`
+  - `escalate_to_human`
+- **Auth/security basics:** session auth, CSRF protection for unsafe requests, RBAC, server-side customer isolation.
+- **Memory (M5 slice):** deterministic episodic capture + rule-based semantic memory; memory inspect/delete in UI/API.
+- **Observability (lightweight):** structured logs + in-memory `/metrics`.
+- **Deployment:** Vercel frontend + Render backend + Neon Postgres.
+
+## What is simulated / limited
+- E-commerce/orders are **mock seeded data** (not real integrations).
+- Refunds are **not executed**; only eligibility is checked.
+- Memory extraction is **rule-based/deterministic** (no LLM memory extraction, no vector memory).
+- `/metrics` is in-process (resets on restart).
+- Free-tier tradeoffs apply (cold starts, ephemeral disk, API quotas).
+
+## Architecture (high level)
+```text
+React/Vite (Vercel)
+  -> FastAPI (Render)
+     -> Auth/RBAC + Agent Orchestrator
+        -> RAG retrieval (BM25 + Chroma vector)
+        -> Tools (order / refund eligibility / ticket / escalation)
+        -> Memory (episodic + semantic)
+        -> LLM provider (Gemini primary, mock fallback)
+     -> Neon Postgres (durable data)
+     -> Gemini Embeddings API (vector embeddings)
+```
+
+## Evidence (measured / observed)
+- **Local tests (recorded):** 100 passed, 0 failed (pytest; see `docs/EVALUATION_REPORT.md`).
+- **Golden agent eval (deterministic):** 6/6 passed (order isolation, refund check-only, ticket idempotency, handoff pause, prompt-injection scope, order lookup).
+- **Frontend build:** passes (`npm run build`).
+- **Deployed smoke checks (observed):** `/health` OK, login OK, order lookup OK, KB ingest OK, RAG answer with citations OK, vector search active (semantic+BM25 sources).
+
+Detailed evidence: `docs/EVALUATION_REPORT.md` and `docs/PROJECT_JOURNEY_AND_DECISIONS.md`.
+
+## Known limitations
+- No real payment/refund execution or real store integrations.
+- No automated browser E2E test suite yet (manual smoke + API/pytest evidence).
+- In-process metrics only (no full monitoring/alerting stack).
+- Episodic memory dedupe is service-level (DB unique constraint not added yet).
+- Free-tier cold starts/ephemeral filesystem can affect latency and require index rebuild.
+- LLM quality/availability depends on Gemini API quota/model availability.
+
+## Future scope
+- “List my orders” tool for natural order-history queries.
+- Automated browser E2E tests and stored eval dashboard.
+- Stronger concurrency hardening (DB constraints) and background indexing jobs.
+- Better citation UX (snippet/source preview) and admin analytics.
+- PII/redaction controls and production-grade observability.
+
+## Quick demo
+1. Open the live app and sign in as a demo customer.
+2. Ask: `What is the return window for delivered orders?`
+3. Ask: `Can you check order ORD-10001 status?`
+4. Ask: `Am I eligible for a refund for ORD-10001?`
+5. Sign in as support agent/admin to view escalated conversations.
+
+### Demo credentials (mock)
+- Customer: `customer@example.com` / `CustomerPass123!`
+- Support agent: `agent@example.com` / `AgentPass123!`
+- Admin: `admin@example.com` / `AdminPass123!`
+
+## Local setup (dev)
+
+### Prereqs
+- Python 3.11+
+- Node.js 18+
+
+### Backend
 ```bash
-cd E:\ai-ecommerce-support-agent
+cd backend
 python -m venv .venv
-# activate venv, then:
-pip install -r backend/requirements.txt
-copy .env.example .env   # (Windows) or: cp .env.example .env
+# activate venv
+pip install -r requirements.txt
+cp ../.env.example ../.env   # Windows: copy ..\.env.example ..\.env
 ```
 
-Edit `.env` if needed (defaults use `sqlite:///./data/app.db`). Key M3 config (optional for mocked/test paths): `LLM_PRIMARY_PROVIDER`, `LLM_FALLBACK_PROVIDER`, `GROQ_API_KEY`, `GROQ_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `LLM_TIMEOUT_SECONDS`, `LLM_MAX_TOKENS`, `CHAT_HISTORY_MAX_MESSAGES`. Retrieval config from M2 remains applicable.
+Set env vars as needed (SQLite default works locally). For Gemini:
+```env
+LLM_PRIMARY_PROVIDER=gemini
+LLM_FALLBACK_PROVIDER=mock
+GEMINI_API_KEY=...
+GEMINI_MODEL=gemini-flash-lite-latest
+EMBEDDING_PROVIDER=gemini
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+VECTOR_BACKEND=chroma
+```
 
-### Initialize DB, migrate, and seed (mock data)
+Run migrations/seed/start:
 ```bash
-mkdir -p data
 cd backend
-set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -m alembic upgrade head
-set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -c "from app.db.seed import seed_mock_data; seed_mock_data()"
+# Windows PowerShell example:
+$env:PYTHONPATH='.'; $env:DATABASE_URL='sqlite:///../data/app.db'; python -m alembic upgrade head
+$env:PYTHONPATH='.'; $env:DATABASE_URL='sqlite:///../data/app.db'; python -c "from app.db.seed import seed_mock_data; seed_mock_data()"
+$env:PYTHONPATH='.'; $env:DATABASE_URL='sqlite:///../data/app.db'; python -m uvicorn app.main:app --reload --port 8000
 ```
-(bash: `PYTHONPATH=. DATABASE_URL=sqlite:///../data/app.db python -m alembic upgrade head` etc.)
 
-### Run backend API
-```bash
-cd backend
-set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -m uvicorn app.main:app --reload --port 8000
-```
-- Health/metrics: `GET http://localhost:8000/health`, `GET http://localhost:8000/metrics`
-- Auth: `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` (CSRF required for unsafe cookie-auth requests; `/auth/login` exempt as auth entry point)
-- M3/M4 chat (customer, session + CSRF for unsafe requests): `POST /conversations`, `GET /conversations`, `GET /conversations/{id}`, `POST /chat` (grounded RAG + controlled tools: order lookup, refund eligibility check [non-refunding], support ticket creation, human escalation; server-side authz/isolation/audit)
-
-### Run frontend (dev)
+### Frontend
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Vite dev server (default `http://localhost:5173`) proxies API routes to `http://localhost:8000`. Basic customer chat UI: login, conversation list/history, send/receive, citations, loading/error states. (Frontend source scaffolded; build/runtime not verified in this environment.)
+Vite dev server proxies API routes to `http://localhost:8000` (see `vite.config.js`).
 
-### M2 Knowledge admin endpoints (admin-only, session + CSRF for unsafe methods)
-- `POST /admin/knowledge/documents` (multipart: `file`, optional `title`, `approve`)
-- `GET /admin/knowledge/documents`, `GET /admin/knowledge/documents/{id}`
-- `POST /admin/knowledge/documents/{id}/reingest?approve=...`, `POST /admin/knowledge/documents/{id}/approve?approved=...`
-- `DELETE /admin/knowledge/documents/{id}`
-- `POST /admin/knowledge/rebuild-indexes`
-- `GET /admin/knowledge/search?q=...&top_k=...&approved_only=...` (hybrid Chroma+BM25+RRF with source attribution)
-
-### Demo credentials (mock seed)
-- Admin: `admin@example.com` / `AdminPass123!`
-- Support agent: `agent@example.com` / `AgentPass123!`
-- Customer: `customer@example.com` / `CustomerPass123!`
-- Customer: `bob@example.com` / `CustomerPass123!`
-
-### Run tests (SQLite)
+## Tests
 ```bash
 cd backend
-set PYTHONPATH=. && python -m pytest -q
+PYTHONPATH=. python -m pytest -q
 ```
-- Chat tests (mocked LLM/retrieval): `python -m pytest tests/test_chat.py -q`
-- Real-model integration test (`all-MiniLM-L6-v2`, 384-dim): `set RUN_REAL_MODEL_TESTS=1 && python -m pytest tests/test_knowledge_real_model.py -q -s`
-- PostgreSQL/Neon runtime and deployment remain unverified.
+(Windows PowerShell: `$env:PYTHONPATH='.'; python -m pytest -q`)
 
 ## Key docs
-- `docs/PROJECT_BRIEF.md`
+- `docs/PROJECT_JOURNEY_AND_DECISIONS.md` (journey, decisions, tradeoffs, failure cases)
+- `docs/EVALUATION_REPORT.md` (measured local evidence)
 - `docs/ARCHITECTURE.md`
 - `docs/ARCHITECTURE_DECISIONS.md`
 - `docs/IMPLEMENTATION_PLAN.md`
 - `docs/DEPLOYMENT.md`
 - `docs/TESTING.md`
 - `docs/IMPLEMENTATION_VS_FUTURE_SCOPE.md`
+
+## License
+No license file added yet.
