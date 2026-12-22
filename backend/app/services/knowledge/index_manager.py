@@ -92,7 +92,7 @@ class IndexManager:
                     self.vector_index.upsert_chunks(ids, embeddings, texts, metas)
                 chroma_status = "ok"
             except Exception as e:
-                logger.exception("chroma_rebuild_failed")
+                logger.exception("vector_rebuild_failed")
                 chroma_status = "error"
                 repository.upsert_index_state(db, "chroma", 0, "error", self.current_config_hash(), {"error": str(e)})
 
@@ -113,7 +113,10 @@ class IndexManager:
         # Determine generation
         prev = repository.get_index_state(db, "hybrid")
         generation = (prev.generation if prev else 0) + 1
-        overall = "ok" if chroma_status in {"ok", "disabled"} and bm25_status == "ok" else "stale"
+        if bm25_status == "ok":
+            overall = "ok" if chroma_status in {"ok", "disabled"} else "degraded"
+        else:
+            overall = "stale"
         details = {"chroma": chroma_status, "bm25": bm25_status, "chunk_count": len(bm25_chunks), "embedded_chunk_count": len(embedded_chunks), "document_count": len(docs)}
         repository.upsert_index_state(db, "chroma", generation, chroma_status, self.current_config_hash(), {"chunk_count": len(embedded_chunks)})
         repository.upsert_index_state(db, "bm25", generation, bm25_status, self.current_config_hash(), {"chunk_count": len(bm25_chunks)})

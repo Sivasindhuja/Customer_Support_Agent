@@ -57,11 +57,15 @@ class RetrievalService:
         sem_hits = []
         vector_enabled = (not self.settings.disable_vector_search) and (self.settings.vector_backend.lower() != "none")
         if vector_enabled:
-            # semantic
-            qvec = self.embedding_provider.embed_query(q)
-            sem_hits = self.vector_index.query(qvec, top_k=self.settings.semantic_top_k, where=where)
-            if approved_only and allowed_ids is not None:
-                sem_hits = [h for h in sem_hits if h.chunk_id in allowed_ids]
+            try:
+                # semantic
+                qvec = self.embedding_provider.embed_query(q)
+                sem_hits = self.vector_index.query(qvec, top_k=self.settings.semantic_top_k, where=where)
+                if approved_only and allowed_ids is not None:
+                    sem_hits = [h for h in sem_hits if h.chunk_id in allowed_ids]
+            except Exception:
+                # fail-soft: keep BM25 results if vector backend/embeddings are misconfigured
+                sem_hits = []
 
         # bm25
         bm_hits = self.bm25_index.query(q, top_k=self.settings.bm25_top_k, allowed_chunk_ids=allowed_ids)
