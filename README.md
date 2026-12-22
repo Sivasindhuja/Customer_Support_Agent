@@ -62,7 +62,7 @@ React/Vite (Vercel)
 ```
 
 ## Evidence (measured / observed)
-- **Local tests (recorded):** 100 passed, 0 failed (pytest; see `docs/EVALUATION_REPORT.md`).
+- **Local tests (recorded):** 105 passed, 0 failed (pytest; see `docs/EVALUATION_REPORT.md`).
 - **Golden agent eval (deterministic):** 6/6 passed (order isolation, refund check-only, ticket idempotency, handoff pause, prompt-injection scope, order lookup).
 - **Frontend build:** passes (`npm run build`).
 - **Deployed smoke checks (observed):** `/health` OK, login OK, order lookup OK, KB ingest OK, RAG answer with citations OK, vector search active (semantic+BM25 sources).

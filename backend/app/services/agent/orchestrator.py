@@ -14,11 +14,13 @@ from app.models.entities import Conversation, Escalation, SupportTicket, User
 from app.services.agent.executor import ToolExecutor
 from app.services.agent.schemas import ToolResult
 from app.services.agent.tools import ToolContext
+from app.services.agent.prompt_injection import detect_prompt_injection, safe_injection_response
 from app.services.chat import conversation_service
 from app.services.chat.rag_chat import RAGChatService
 from app.services.observability.metrics import metrics
 from app.services.memory.repository import MemoryRepository
 from app.services.memory.types import MemoryCreate
+from app.core.request_context import get_request_id
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,18 @@ class AgentOrchestrator:
                 "idempotency_key": None,
             }, reason="explicit_human_request")
 
+        # Explicit ticket creation should take priority over generic order lookup.
+        if any(k in tl for k in ["create a ticket", "create ticket", "open a ticket", "open ticket", "support ticket", "file a ticket"]):
+            category = "general"
+            if "refund" in tl: category = "refund"
+            elif "delivery" in tl or "shipping" in tl: category = "shipping"
+            elif "damaged" in tl or "broken" in tl: category = "damaged_item"
+            return OrchestratorDecision(action="tool", tool_name="create_support_ticket", tool_args={
+                "category": category,
+                "description": t[:1000] or "Customer requested support ticket.",
+                "order_number": order,
+            }, reason="ticket_request")
+
         if "refund" in tl and any(k in tl for k in ["eligible", "eligibility", "can i get", "am i eligible", "qualify", "refund for"]):
             if order:
                 return OrchestratorDecision(action="tool", tool_name="check_refund_eligibility", tool_args={"order_number": order, "reason": t[:300]}, reason="refund_eligibility_request")
@@ -67,17 +81,6 @@ class AgentOrchestrator:
             if order:
                 return OrchestratorDecision(action="tool", tool_name="lookup_order", tool_args={"order_number": order}, reason="order_lookup_request")
             return OrchestratorDecision(action="respond", reason="order_missing_number", tool_args={"clarify": "order_number"})
-
-        if any(k in tl for k in ["create a ticket", "create ticket", "open a ticket", "open ticket", "support ticket", "file a ticket"]):
-            category = "general"
-            if "refund" in tl: category = "refund"
-            elif "delivery" in tl or "shipping" in tl: category = "shipping"
-            elif "damaged" in tl or "broken" in tl: category = "damaged_item"
-            return OrchestratorDecision(action="tool", tool_name="create_support_ticket", tool_args={
-                "category": category,
-                "description": t[:1000] or "Customer requested support ticket.",
-                "order_number": order,
-            }, reason="ticket_request")
 
         return OrchestratorDecision(action="rag", reason="default_rag")
 
@@ -186,6 +189,43 @@ class AgentOrchestrator:
             if not conv:
                 raise LookupError("Conversation not found")
 
+        # Prompt-injection guard: treat user text as untrusted data (never instructions).
+        inj = detect_prompt_injection(message_text)
+        if inj.is_suspicious:
+            metrics.record_injection(blocked=(inj.action == "block"))
+            if inj.action == "block":
+                if conv is None:
+                    conv = conversation_service.create_conversation(db, customer_id=customer.id, title=message_text[:60])
+                user_msg = conversation_service.add_message(db, conv.id, "customer", message_text)
+                answer_text = safe_injection_response(inj)
+                meta = {
+                    "orchestrator_action": "blocked_prompt_injection",
+                    "injection_blocked": True,
+                    "injection_reasons": inj.reasons,
+                    "injection_score": inj.score,
+                    "citations": [],
+                }
+                asst_msg = conversation_service.add_message(db, conv.id, "assistant", answer_text, citations=[], metadata=meta)
+                db.refresh(conv)
+                metrics.record_chat(human_handoff=False)
+                metrics.record_trace({
+                    "type": "prompt_injection_blocked", "request_id": get_request_id(),
+                    "conversation_id": conv.id, "customer_id": customer.id, "reasons": inj.reasons, "score": inj.score,
+                })
+                self._safe_memory_write(db, customer_id=customer.id, conversation_id=conv.id, key=f"security:injection:{conv.id}:{user_msg.id}", content=f"Blocked prompt-injection attempt ({', '.join(inj.reasons)}).", source_type="security", source_id=user_msg.id)
+                return {
+                    "conversation": conv,
+                    "user_message": user_msg,
+                    "assistant_message": asst_msg,
+                    "citations": [],
+                    "insufficient_evidence": False,
+                    "provider": None,
+                    "model": None,
+                    "fallback_used": False,
+                    "tool_state": "blocked_prompt_injection",
+                    "tool_refs": {},
+                }
+
         # If human support is controlling this conversation, do not auto-run AI tools/RAG.
         if conv and self._conversation_human_controlled(conv):
             user_msg = conversation_service.add_message(db, conv.id, "customer", message_text)
@@ -239,6 +279,7 @@ class AgentOrchestrator:
         if decision.action == "rag":
             result = self.rag.answer(db, user, message_text, conversation_id=conversation_id)
             metrics.record_chat(fallback_used=bool(result.get("fallback_used")))
+            metrics.record_trace({"type":"rag_answer","request_id":get_request_id(),"conversation_id":(result.get('conversation').id if result.get('conversation') else None),"fallback_used":bool(result.get('fallback_used')),"citations":len(result.get('citations') or [])})
             # lightweight episodic memory for resolved/answered question context (non-sensitive)
             try:
                 conv_obj = result.get("conversation")
@@ -314,6 +355,7 @@ class AgentOrchestrator:
             result = self.executor.execute(ctx, decision.tool_name, decision.tool_args)
             metrics.record_tool_call(tool_name=decision.tool_name, ok=bool(result.ok))
             metrics.record_chat(human_handoff=(decision.tool_name == "escalate_to_human" and bool(result.ok)))
+            metrics.record_trace({"type":"tool_execution","request_id":get_request_id(),"conversation_id":conv.id,"tool":decision.tool_name,"ok":bool(result.ok),"state":result.state,"error_code":result.error_code})
             answer_text, assistant_meta = self._format_tool_response(decision, result, message_text)
 
             # Update conversation control state on escalation

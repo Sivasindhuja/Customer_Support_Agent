@@ -129,7 +129,7 @@ def lookup_order(ctx: ToolContext, raw_args: dict) -> ToolResult:
     order = _get_order_for_customer(ctx, args.order_number)
     latency_ms = int((time.perf_counter() - start) * 1000)
     if not order:
-        res = ToolResult(ok=False, tool="lookup_order", error="Order not found for this account", error_code="not_found", user_message=f"I couldn't find order {args.order_number} in your account.")
+        res = ToolResult(ok=False, tool="lookup_order", error="Order not found for this account", error_code="not_found", state="not_found", user_message=f"I couldn't find order {args.order_number} in your account.")
         _record_tool_execution(ctx, "lookup_order", "denied_or_not_found", args.model_dump(), result=res.model_dump(), latency_ms=latency_ms)
         _record_audit(ctx, "tool.lookup_order", "order", None, "not_found", {"order_number": args.order_number})
         return res
@@ -154,7 +154,7 @@ def check_refund_eligibility(ctx: ToolContext, raw_args: dict) -> ToolResult:
     order = _get_order_for_customer(ctx, args.order_number)
     latency_ms = int((time.perf_counter() - start) * 1000)
     if not order:
-        res = ToolResult(ok=False, tool="check_refund_eligibility", error="Order not found for this account", error_code="not_found", user_message=f"I couldn't find order {args.order_number} in your account.")
+        res = ToolResult(ok=False, tool="check_refund_eligibility", error="Order not found for this account", error_code="not_found", state="not_found", user_message=f"I couldn't find order {args.order_number} in your account.")
         _record_tool_execution(ctx, "check_refund_eligibility", "denied_or_not_found", args.model_dump(), result=res.model_dump(), latency_ms=latency_ms)
         _record_audit(ctx, "tool.check_refund_eligibility", "order", None, "not_found", {"order_number": args.order_number})
         return res

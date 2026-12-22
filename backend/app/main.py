@@ -19,6 +19,7 @@ from app.core.logging import setup_logging
 from app.db.session import SessionLocal
 from app.services.auth_service import get_session_by_id
 from app.services.observability.metrics import metrics
+from app.core.request_context import set_request_id
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,7 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
         request.state.request_id = request_id
+        set_request_id(request_id)
         start = time.perf_counter()
         try:
             response = await call_next(request)

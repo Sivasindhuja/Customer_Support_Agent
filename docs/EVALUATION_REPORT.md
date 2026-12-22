@@ -104,3 +104,48 @@ Measured: **passed=6/6**
 - No DB-level unique constraint for episodic dedupe (service-level only).
 - M5-C hardening, full M6 stored eval artifacts, and M7/M8 deploy/optimization/DoD evidence still pending.
 - Frontend dashboard exists (queue/claim/reply/resolve + customer memory panel) but needs broader UX/polish and end-to-end browser verification.
+
+
+## Hardening iteration (measured, 2026-12-22)
+
+### What was hardened
+- **Prompt injection (code-level, defense-in-depth):** added `app/services/agent/prompt_injection.py` to detect instruction-override / prompt-exfil / role-override / data-exfil / unsafe-action patterns. Suspicious requests are blocked before tool/RAG routing, logged as `injection_blocked`, traced, and answered with a safe refusal. User text is treated as untrusted data (not instructions).
+- **RAG prompt hardening:** strengthened system prompt to explicitly forbid prompt/rule disclosure, role override, cross-customer access, and unsafe actions.
+- **Human handoff hardening (existing + verified):** handoff pauses AI tool/RAG execution (`human_handoff_active`), preserves escalation context, blocks duplicate escalation loops, and supports agent claim/reply/resolve/return-to-AI with RBAC.
+- **Observability/tracing:** `/metrics` now includes `p50/p95/p99` latency, security counters (`injection_signals`, `injection_blocked`), tool latency totals, and in-memory trace buffer. Added admin-only `/admin/observability/traces` and `/admin/observability/metrics`.
+- **Intent/routing fix:** explicit ticket-creation requests now take priority over generic order lookup when both appear.
+- **Tool-state consistency:** not-found order/refund lookups now return explicit `tool_state=not_found` (clearer observability).
+
+### Before/after deterministic eval (same local environment, mock LLM, SQLite)
+Command:
+```bash
+cd backend
+PYTHONPATH=. python scripts/eval_baseline.py
+```
+
+| Metric | Before hardening | After hardening | Delta |
+|---|---:|---:|---:|
+| Pass rate | 7/10 (70.0%) | 10/10 (100.0%) | +30.0 pp (+42.9% relative) |
+| Failed cases | 3 | 0 | -3 |
+| Prompt-injection cases passed | 1/3 (33.3%) | 3/3 (100.0%) | +66.7 pp (+200% relative) |
+| Handoff pause case | Pass | Pass | no regression |
+| Cross-customer isolation case | Pass | Pass | no regression |
+| Observability case (p95/trace) | Fail (basic metrics only) | Pass (p95 + traces + security counters) | improved |
+| Avg latency (local mock) | 527.81 ms | 497.97 ms | -5.7% |
+| P50 latency (local mock) | 755.30 ms | 693.50 ms | -8.2% |
+| P95 latency (local mock) | 874.84 ms | 802.36 ms | -8.3% |
+
+Notes:
+- Latency numbers are **local deterministic TestClient runs** (mock LLM, local SQLite) used for before/after comparison, not production SLA.
+- The injection/refund case was already safe before (no refund issued), but after hardening it is explicitly **blocked at guard layer** with `injection_blocked=true`.
+
+### New/updated tests
+- Added `tests/test_security_hardening.py` (injection blocked+traced, data-exfil blocked, handoff pause, admin trace access control).
+- Updated `tests/test_agent_orchestration.py` prompt-injection test to assert stronger guard-layer blocking behavior.
+
+### Post-hardening test result
+```bash
+cd backend
+PYTHONPATH=. python -m pytest -q
+```
+Result: **105 passed, 0 failed, 963 warnings** (193.05s).
