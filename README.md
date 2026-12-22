@@ -38,14 +38,14 @@ Customer support teams repeatedly handle the same requests: order status, return
   - `escalate_to_human`
 - **Auth/security basics:** session auth, CSRF protection for unsafe requests, RBAC, server-side customer isolation.
 - **Memory (M5 slice):** deterministic episodic capture + rule-based semantic memory; memory inspect/delete in UI/API.
-- **Observability (lightweight):** structured logs + in-memory `/metrics`.
+- **Observability (lightweight):** structured logs + `/metrics` and persisted trace/counter records in DB (survives restart).
 - **Deployment:** Vercel frontend + Render backend + Neon Postgres.
 
 ## What is simulated / limited
 - E-commerce/orders are **mock seeded data** (not real integrations).
 - Refunds are **not executed**; only eligibility is checked.
 - Memory extraction is **rule-based/deterministic** (no LLM memory extraction, no vector memory).
-- `/metrics` is in-process (resets on restart).
+- `/metrics`/traces are persisted to DB (survives restart), but still not a full observability stack (no external APM/alerts/distributed tracing).
 - Free-tier tradeoffs apply (cold starts, ephemeral disk, API quotas).
 
 ## Architecture (high level)
@@ -72,7 +72,7 @@ Detailed evidence: `docs/EVALUATION_REPORT.md` and `docs/PROJECT_JOURNEY_AND_DEC
 ## Known limitations
 - No real payment/refund execution or real store integrations.
 - No automated browser E2E test suite yet (manual smoke + API/pytest evidence).
-- In-process metrics only (no full monitoring/alerting stack).
+- DB-persisted metrics/traces (lightweight), but no full monitoring/alerting/distributed tracing stack.
 - Episodic memory dedupe is service-level (DB unique constraint not added yet).
 - Free-tier cold starts/ephemeral filesystem can affect latency and require index rebuild.
 - LLM quality/availability depends on Gemini API quota/model availability.

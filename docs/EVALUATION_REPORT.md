@@ -112,7 +112,7 @@ Measured: **passed=6/6**
 - **Prompt injection (code-level, defense-in-depth):** added `app/services/agent/prompt_injection.py` to detect instruction-override / prompt-exfil / role-override / data-exfil / unsafe-action patterns. Suspicious requests are blocked before tool/RAG routing, logged as `injection_blocked`, traced, and answered with a safe refusal. User text is treated as untrusted data (not instructions).
 - **RAG prompt hardening:** strengthened system prompt to explicitly forbid prompt/rule disclosure, role override, cross-customer access, and unsafe actions.
 - **Human handoff hardening (existing + verified):** handoff pauses AI tool/RAG execution (`human_handoff_active`), preserves escalation context, blocks duplicate escalation loops, and supports agent claim/reply/resolve/return-to-AI with RBAC.
-- **Observability/tracing:** `/metrics` now includes `p50/p95/p99` latency, security counters (`injection_signals`, `injection_blocked`), tool latency totals, and in-memory trace buffer. Added admin-only `/admin/observability/traces` and `/admin/observability/metrics`.
+- **Observability/tracing:** `/metrics` now includes `p50/p95/p99` latency, security counters (`injection_signals`, `injection_blocked`), tool latency totals, and trace buffer. Traces/counters are persisted to DB (`observability_trace_events`, `observability_counters`) and reloaded on process start; in-memory remains as fast path. Added admin-only `/admin/observability/traces` and `/admin/observability/metrics`.
 - **Intent/routing fix:** explicit ticket-creation requests now take priority over generic order lookup when both appear.
 - **Tool-state consistency:** not-found order/refund lookups now return explicit `tool_state=not_found` (clearer observability).
 

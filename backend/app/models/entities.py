@@ -352,3 +352,21 @@ class IndexState(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="ok")  # ok|stale|rebuilding|error
     details_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+class ObservabilityTraceEvent(Base):
+    __tablename__ = "observability_trace_events"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    request_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    conversation_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True)
+    payload_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+
+class ObservabilityCounter(Base):
+    __tablename__ = "observability_counters"
+
+    key: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
