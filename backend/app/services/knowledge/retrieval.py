@@ -13,19 +13,25 @@ from app.services.knowledge.embeddings import EmbeddingProvider
 from app.services.knowledge.hybrid import RetrievedChunk, rrf_fuse
 from app.services.knowledge.index_manager import IndexManager
 from app.services.knowledge.vector_index import ChromaVectorIndex
+from app.services.knowledge.weaviate_index import WeaviateVectorIndex
 
 
 class RetrievalService:
     def __init__(
         self,
         embedding_provider: Optional[EmbeddingProvider] = None,
-        vector_index: Optional[ChromaVectorIndex] = None,
+        vector_index=None,
         bm25_index: Optional[BM25Index] = None,
         index_manager: Optional[IndexManager] = None,
     ):
         self.settings = get_settings()
         self.embedding_provider = embedding_provider or EmbeddingProvider.get_instance()
-        self.vector_index = vector_index or ChromaVectorIndex()
+        if vector_index is not None:
+            self.vector_index = vector_index
+        elif self.settings.vector_backend.lower() == "weaviate":
+            self.vector_index = WeaviateVectorIndex()
+        else:
+            self.vector_index = ChromaVectorIndex()
         self.bm25_index = bm25_index or BM25Index()
         self.index_manager = index_manager or IndexManager(self.vector_index, self.bm25_index, self.embedding_provider)
 
@@ -49,7 +55,8 @@ class RetrievalService:
             where = {"is_approved": True}
 
         sem_hits = []
-        if not self.settings.disable_vector_search:
+        vector_enabled = (not self.settings.disable_vector_search) and (self.settings.vector_backend.lower() != "none")
+        if vector_enabled:
             # semantic
             qvec = self.embedding_provider.embed_query(q)
             sem_hits = self.vector_index.query(qvec, top_k=self.settings.semantic_top_k, where=where)

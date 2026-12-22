@@ -34,8 +34,14 @@ class Settings(BaseSettings):
 
     # Retrieval / knowledge (M2)
     embedding_model: str = Field(default="sentence-transformers/all-MiniLM-L6-v2", alias="EMBEDDING_MODEL")
+    embedding_provider: str = Field(default="sentence_transformers", alias="EMBEDDING_PROVIDER")  # sentence_transformers|gemini
+    gemini_embedding_model: str = Field(default="gemini-embedding-001", alias="GEMINI_EMBEDDING_MODEL")
+    vector_backend: str = Field(default="chroma", alias="VECTOR_BACKEND")  # chroma|weaviate|none
     disable_vector_search: bool = Field(default=False, alias="DISABLE_VECTOR_SEARCH")
     chroma_persist_dir: str = Field(default="./data/chroma", alias="CHROMA_PERSIST_DIR")
+    weaviate_url: str = Field(default="", alias="WEAVIATE_URL")
+    weaviate_api_key: str = Field(default="", alias="WEAVIATE_API_KEY")
+    weaviate_collection: str = Field(default="CustomerSupportChunk", alias="WEAVIATE_COLLECTION")
     bm25_index_path: str = Field(default="./data/bm25/index.pkl", alias="BM25_INDEX_PATH")
     reranker_enabled: bool = Field(default=False, alias="RERANKER_ENABLED")
     retrieval_top_k: int = Field(default=5, alias="RETRIEVAL_TOP_K")

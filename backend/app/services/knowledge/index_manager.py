@@ -14,6 +14,7 @@ from app.services.knowledge.bm25_index import BM25Index
 from app.services.knowledge.embedding_codec import decode_embedding, embedding_config_hash
 from app.services.knowledge.embeddings import EmbeddingProvider
 from app.services.knowledge.vector_index import ChromaVectorIndex
+from app.services.knowledge.weaviate_index import WeaviateVectorIndex
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +29,14 @@ class IndexBuildResult:
 
 
 class IndexManager:
-    def __init__(self, vector_index: Optional[ChromaVectorIndex] = None, bm25_index: Optional[BM25Index] = None, embedding_provider: Optional[EmbeddingProvider] = None):
+    def __init__(self, vector_index=None, bm25_index: Optional[BM25Index] = None, embedding_provider: Optional[EmbeddingProvider] = None):
         self.settings = get_settings()
-        self.vector_index = vector_index or ChromaVectorIndex()
+        if vector_index is not None:
+            self.vector_index = vector_index
+        elif self.settings.vector_backend.lower() == "weaviate":
+            self.vector_index = WeaviateVectorIndex()
+        else:
+            self.vector_index = ChromaVectorIndex()
         self.bm25_index = bm25_index or BM25Index()
         self.embedding_provider = embedding_provider or EmbeddingProvider.get_instance()
 
@@ -65,7 +71,8 @@ class IndexManager:
                 bm25_chunks.append(c)
 
         # Rebuild Chroma
-        if self.settings.disable_vector_search:
+        vector_enabled = (not self.settings.disable_vector_search) and (self.settings.vector_backend.lower() != "none")
+        if not vector_enabled:
             chroma_status = "disabled"
         else:
             try:

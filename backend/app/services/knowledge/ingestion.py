@@ -160,7 +160,8 @@ class IngestionService:
         vectors = None
         info = None
         cfg_hash = None
-        if not self.settings.disable_vector_search:
+        vector_enabled = (not self.settings.disable_vector_search) and (self.settings.vector_backend.lower() != "none")
+        if vector_enabled:
             texts = [c.text for c in chunks]
             vectors = self.embedding_provider.embed_texts(texts, batch_size=self.settings.embedding_batch_size)
             info = self.embedding_provider.info()
@@ -199,7 +200,7 @@ class IngestionService:
         job.status = "completed"
         job.stage = "done"
         job.finished_at = _utcnow()
-        job.stats_json = json.dumps({"chunk_count": len(chunks), "embedding_model": (info.model_name if info else None), "embedding_dim": (info.dimension if info else None), "vector_search_disabled": self.settings.disable_vector_search})
+        job.stats_json = json.dumps({"chunk_count": len(chunks), "embedding_model": (info.model_name if info else None), "embedding_dim": (info.dimension if info else None), "vector_search_disabled": self.settings.disable_vector_search, "vector_backend": self.settings.vector_backend})
         # keep approved status if set
         if doc.is_approved and doc.status != "deleted":
             doc.status = "approved"
