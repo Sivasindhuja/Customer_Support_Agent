@@ -19,9 +19,9 @@ pypdf>=4.0.0,<6.0.0
 rank-bm25>=0.2.2,<0.3.0
 numpy>=1.26.0,<3.0.0
 
+# Postgres driver (Neon/Render)
+psycopg[binary]>=3.2.0,<4.0.0
+
 # Dev/test
 pytest>=8.2.0,<9.0.0
 pytest-asyncio>=0.23.0,<1.0.0
-
-# Optional deploy driver (install when targeting Neon Postgres)
-# psycopg[binary]>=3.2.0,<4.0.0
