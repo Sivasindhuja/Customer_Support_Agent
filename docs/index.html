@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ShopAssist — AI E-Commerce Support Agent</title>
+  <meta name="description" content="A grounded case study for ShopAssist: a single-agent AI e-commerce support system with RAG, controlled tools, human handoff, observability, and measured hardening results." />
+  <style>
+    :root {
+      --bg:#f6f8fc; --surface:#ffffff; --surface2:#f8fafc; --text:#18212f; --muted:#5f6b7e;
+      --border:#e5e8ef; --primary:#4f6af5; --primary-soft:#eef2ff; --good:#187a52; --good-soft:#ecfdf3;
+      --warn:#a15c00; --warn-soft:#fffaeb; --bad:#b42318; --bad-soft:#fef3f2; --shadow:0 1px 2px rgba(16,24,40,.04),0 8px 24px rgba(16,24,40,.06);
+      --radius:16px; --max:1120px;
+    }
+    *{box-sizing:border-box}
+    body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--text);background:linear-gradient(180deg,#eef2ff 0%,#f6f8fc 220px);line-height:1.6}
+    a{color:#3f57d6}
+    .wrap{max-width:var(--max);margin:0 auto;padding:28px 20px 60px}
+    .hero{background:var(--surface);border:1px solid var(--border);border-radius:24px;padding:32px;box-shadow:var(--shadow);margin-bottom:20px}
+    .eyebrow{display:inline-flex;gap:8px;align-items:center;padding:6px 10px;border-radius:999px;background:var(--primary-soft);color:#3f57d6;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+    h1{margin:14px 0 10px;font-size:40px;line-height:1.15;letter-spacing:-.02em}
+    .lead{font-size:18px;color:#475467;max-width:900px;margin:0}
+    .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+    .pill{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#f8f9fb;border:1px solid var(--border);font-size:13px;color:#475467}
+    .pill.good{background:var(--good-soft);color:var(--good);border-color:#cfead9}
+    .pill.warn{background:var(--warn-soft);color:var(--warn);border-color:#f5e3a3}
+    .grid{display:grid;grid-template-columns:repeat(12,1fr);gap:18px;margin-top:18px}
+    .card{grid-column:span 12;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow)}
+    .card h2{margin:0 0 10px;font-size:24px;letter-spacing:-.01em}
+    .card h3{margin:18px 0 8px;font-size:17px}
+    .card p{margin:0 0 12px;color:#344054}
+    .muted{color:var(--muted)}
+    ul{margin:8px 0 0 20px;padding:0}
+    li{margin:6px 0;color:#344054}
+    .two{grid-column:span 6}
+    .three{grid-column:span 4}
+    .kpi{padding:16px;border:1px solid var(--border);border-radius:14px;background:var(--surface2)}
+    .kpi .label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;font-weight:700}
+    .kpi .value{font-size:28px;font-weight:800;margin-top:6px;letter-spacing:-.02em}
+    .kpi .note{font-size:13px;color:var(--muted);margin-top:6px}
+    table{width:100%;border-collapse:collapse;margin-top:10px;font-size:14px}
+    th,td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top;text-align:left}
+    th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#667085;background:#fafbfc}
+    .delta-good{color:var(--good);font-weight:700}
+    .delta-neutral{color:#475467;font-weight:600}
+    code, pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+    pre{background:#0f172a;color:#e5eefb;padding:14px;border-radius:12px;overflow:auto;font-size:13px;line-height:1.6}
+    .callout{padding:14px 16px;border-radius:12px;border:1px solid var(--border);background:#fafbfc;margin-top:12px}
+    .callout.good{background:var(--good-soft);border-color:#cfead9}
+    .callout.warn{background:var(--warn-soft);border-color:#f5e3a3}
+    .small{font-size:13px;color:var(--muted)}
+    .footer{margin-top:20px;color:var(--muted);font-size:13px;text-align:center}
+    @media (max-width: 900px){.two,.three{grid-column:span 12} h1{font-size:32px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <section class="hero">
+      <span class="eyebrow">Field-guide grounded case study</span>
+      <h1>ShopAssist — AI E-Commerce Customer Support Agent</h1>
+      <p class="lead">A single-agent, tool-using support system that answers policy questions with grounded citations, performs controlled order/refund checks, escalates safely to humans, and records measurable evidence. Built and deployed under free-tier constraints.</p>
+      <div class="meta">
+        <span class="pill good">Deployed demo</span>
+        <span class="pill">Frontend: Vercel</span>
+        <span class="pill">Backend: Render (FastAPI)</span>
+        <span class="pill">DB: Neon Postgres</span>
+        <span class="pill">LLM: Gemini</span>
+        <a class="pill" href="https://customer-support-agent-mauve.vercel.app" target="_blank" rel="noopener">Live demo</a>
+        <a class="pill" href="https://github.com/Sivasindhuja/Customer_Support_Agent" target="_blank" rel="noopener">GitHub repo</a>
+      </div>
+    </section>
+
+    <div class="grid">
+      <section class="card two">
+        <h2>1. Problem</h2>
+        <p>E-commerce support teams repeatedly handle the same requests: “Where is my order?”, “What is your return policy?”, “Am I eligible for a refund?”, and cases that need a human agent. A basic FAQ chatbot fails when answers depend on account-specific order data or when actions must be safe and auditable.</p>
+        <h3>Who it is for</h3>
+        <ul>
+          <li><strong>Customers</strong> who need fast, accurate support for orders and policies.</li>
+          <li><strong>Support agents/admins</strong> who need context, escalation control, and safe handoff.</li>
+        </ul>
+      </section>
+
+      <section class="card two">
+        <h2>2. Input → Output</h2>
+        <h3>Input</h3>
+        <ul>
+          <li>Authenticated chat message from a user.</li>
+          <li>Approved knowledge documents uploaded by admin (policy/help content).</li>
+          <li>Structured mock order/customer records in the database.</li>
+        </ul>
+        <h3>Output</h3>
+        <ul>
+          <li>Grounded answer with source citations (when knowledge is used).</li>
+          <li>Tool-backed result (order lookup, refund-eligibility check).</li>
+          <li>Escalation/handoff state and human-agent reply/resolve actions.</li>
+          <li>Conversation history + limited saved memory (inspectable/deletable).</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>3. What was built (implemented)</h2>
+        <div class="grid" style="margin-top:8px">
+          <div class="kpi three"><div class="label">Architecture</div><div class="value" style="font-size:22px">Single agent (KARC)</div><div class="note">Knowledge + Action + Remember + Coordinate. No multi-agent setup.</div></div>
+          <div class="kpi three"><div class="label">Core tools</div><div class="value" style="font-size:22px">4 controlled tools</div><div class="note">lookup_order, check_refund_eligibility (check-only), create_support_ticket, escalate_to_human.</div></div>
+          <div class="kpi three"><div class="label">RAG</div><div class="value" style="font-size:22px">Hybrid retrieval</div><div class="note">BM25 + vector search with citations. Gemini embeddings; Chroma local vector index rebuildable from DB.</div></div>
+        </div>
+        <ul>
+          <li><strong>Backend:</strong> FastAPI, SQLAlchemy, Alembic, session auth + CSRF, RBAC, server-side customer isolation.</li>
+          <li><strong>Frontend:</strong> React/Vite chat UI + support dashboard + memory panel.</li>
+          <li><strong>Memory:</strong> deterministic episodic capture and rule-based semantic memory (inspect/delete supported).</li>
+          <li><strong>Observability:</strong> structured logs, request IDs, <code>/metrics</code> (p50/p95/p99, tool/security/chat counters), persisted trace/counter records in DB, admin trace endpoint.</li>
+          <li><strong>Security hardening:</strong> code-level prompt-injection guard (blocks instruction override/prompt exfil/data exfil/unsafe action attempts before tool/RAG routing), plus authz and scoped tools.</li>
+          <li><strong>Deployment:</strong> Vercel (frontend) + Render (backend) + Neon Postgres.</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>4. Measured improvement (before → after hardening)</h2>
+        <p>Local deterministic evaluation (TestClient, mock LLM, SQLite, same machine/workspace). This is a real measured before/after run for the same scenario suite; it is <strong>not</strong> a production SLA.</p>
+        <table>
+          <thead><tr><th>Metric</th><th>Before</th><th>After</th><th>Change</th><th>Why</th></tr></thead>
+          <tbody>
+            <tr><td>Eval pass rate</td><td>7/10 (70.0%)</td><td>10/10 (100.0%)</td><td class="delta-good">+30.0 pp (+42.9% relative)</td><td>Added injection guard, fixed ticket-intent routing priority, added p95/trace observability.</td></tr>
+            <tr><td>Prompt-injection cases passed</td><td>1/3 (33.3%)</td><td>3/3 (100.0%)</td><td class="delta-good">+66.7 pp (+200% relative)</td><td>Blocked injection at orchestrator guard layer before tool/RAG execution; safe refusal + trace + metric.</td></tr>
+            <tr><td>Failed cases</td><td>3</td><td>0</td><td class="delta-good">-3</td><td>Injection exfil/prompt-reveal blocked; ticket-idempotency case passed after routing fix.</td></tr>
+            <tr><td>Handoff pause (AI blocked after escalation)</td><td>Pass</td><td>Pass</td><td class="delta-neutral">No regression</td><td>Human-control state gate prevents AI tool/RAG auto-response.</td></tr>
+            <tr><td>Cross-customer isolation</td><td>Pass</td><td>Pass</td><td class="delta-neutral">No regression</td><td>Server-side customer scoping; tool returns not-found (no data leak).</td></tr>
+            <tr><td>Avg latency (local mock)</td><td>527.81 ms</td><td>497.97 ms</td><td class="delta-good">-5.7%</td><td>Local deterministic run; improvement partly from earlier blocking of unsafe paths and small routing fixes (not a production claim).</td></tr>
+            <tr><td>P95 latency (local mock)</td><td>874.84 ms</td><td>802.36 ms</td><td class="delta-good">-8.3%</td><td>Same local harness; use for relative comparison only.</td></tr>
+          </tbody>
+        </table>
+        <div class="callout good"><strong>Test evidence:</strong> <code>pytest -q</code> → <strong>105 passed, 0 failed</strong> (local). Golden deterministic agent scenarios: <strong>6/6 passed</strong>. Frontend build: <strong>passed</strong>.</div>
+      </section>
+
+      <section class="card two">
+        <h2>5. Security & safety decisions</h2>
+        <ul>
+          <li><strong>Prompt injection treated as data, not instructions:</strong> user/KB/memory/tool outputs are untrusted; guard blocks risky patterns before routing.</li>
+          <li><strong>No prompt-only security:</strong> system prompt is hardened, but enforcement is in code (orchestrator/tool scoping/RBAC).</li>
+          <li><strong>Server-side authorization:</strong> customer identity comes from session; order/ticket tools are scoped to the authenticated customer.</li>
+          <li><strong>No refund execution:</strong> refund tool is eligibility check only; it never issues refunds.</li>
+          <li><strong>Human escalation first-class:</strong> explicit escalation or risky/blocked cases can move to human control; AI pauses when human-controlled.</li>
+          <li><strong>CSRF + session auth:</strong> unsafe cookie-auth requests require CSRF token.</li>
+          <li><strong>Auditability:</strong> tool actions and support actions recorded (audit/tool execution records).</li>
+          <li><strong>Secrets:</strong> no secrets committed; leaked key incident during push was remediated by removing from history and rotating/replacing key.</li>
+        </ul>
+      </section>
+
+      <section class="card two">
+        <h2>6. Human handoff design</h2>
+        <ul>
+          <li><strong>Trigger:</strong> explicit user request (“talk to human”) or escalation path creates/returns escalation.</li>
+          <li><strong>State:</strong> conversation moves to <code>human_pending</code>/<code>human_active</code>; AI auto-responses pause.</li>
+          <li><strong>Agent actions:</strong> view queue, claim, reply as human, resolve, or return to AI (RBAC-protected).</li>
+          <li><strong>Duplicate protection:</strong> existing open escalation is returned instead of creating repeated escalations.</li>
+          <li><strong>Context preserved:</strong> conversation history, tool results, escalation metadata, and memory records remain available.</li>
+        </ul>
+        <div class="callout warn"><strong>Limitation:</strong> no real-time push (WebSocket/SSE) yet; support dashboard uses refresh/manual updates. Good for demo, not full contact-center routing.</div>
+      </section>
+
+      <section class="card">
+        <h2>7. Key decisions & tradeoffs</h2>
+        <table>
+          <thead><tr><th>Decision</th><th>Choice</th><th>Why</th><th>Tradeoff</th></tr></thead>
+          <tbody>
+            <tr><td>Agent design</td><td>Single agent, explicit tools</td><td>Debuggable, testable, safe, low cost</td><td>Less flexible than multi-agent planning</td></tr>
+            <tr><td>Refunds</td><td>Eligibility check only</td><td>Prevents irreversible harmful action</td><td>Cannot complete refund execution</td></tr>
+            <tr><td>Memory</td><td>Deterministic episodic + rule-based semantic</td><td>Predictable, testable, no hallucinated memory extraction</td><td>Misses nuanced preferences vs LLM extraction</td></tr>
+            <tr><td>Vector search</td><td>Chroma + Gemini embeddings (after Weaviate limit)</td><td>Vector search works without local sentence-transformers OOM; no impact to RAG project's Weaviate collection</td><td>Chroma index is rebuildable/ephemeral on free host</td></tr>
+            <tr><td>Retrieval fallback</td><td>Fail-soft to BM25</td><td>Availability over hard failure</td><td>May degrade to lexical-only when vector path fails</td></tr>
+            <tr><td>Observability</td><td>DB-persisted counters/traces + metrics endpoint</td><td>Survives restart; free-tier friendly</td><td>Not a full APM/distributed tracing stack</td></tr>
+            <tr><td>Deployment</td><td>Vercel + Render + Neon</td><td>Simple free-tier-friendly split</td><td>Cold starts, CORS/cookie config, ephemeral filesystem</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card">
+        <h2>8. Failure cases encountered & fixes</h2>
+        <table>
+          <thead><tr><th>Failure</th><th>Observed symptom</th><th>Fix</th></tr></thead>
+          <tbody>
+            <tr><td>Render build failure</td><td><code>tokenizers</code> build failed on Python 3.14 (maturin/cargo path)</td><td>Pinned Python to 3.11 (<code>runtime.txt</code> / <code>.python-version</code>) and redeployed.</td></tr>
+            <tr><td>DB not initialized on deploy</td><td>Login failed with 500 on Neon-backed deploy</td><td>Ran migrations + idempotent seed on startup; configured Neon <code>DATABASE_URL</code>.</td></tr>
+            <tr><td>Weaviate free-tier limit</td><td><code>429 USAGE_LIMIT_EXCEEDED</code> (max 1 collection per instance)</td><td>Did not create second collection. Switched to Chroma + Gemini embeddings API (no impact to RAG project).</td></tr>
+            <tr><td>Local embedding OOM risk</td><td>Sentence-transformers load caused memory pressure on free tier</td><td>Used Gemini embeddings API; kept vector search active.</td></tr>
+            <tr><td>Prompt-injection gaps</td><td>Injection cases were not explicitly blocked/traceable in baseline eval (70% pass)</td><td>Added code-level guard + trace/security metrics + tests; improved to 100% pass on scenario suite.</td></tr>
+            <tr><td>Secret push protection</td><td>GitHub blocked push due to leaked key in <code>.env.example</code></td><td>Removed secret, amended history, replaced key.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card two">
+        <h2>9. Known limitations (honest)</h2>
+        <ul>
+          <li>Mock e-commerce data only; no real store/payment/refund integrations.</li>
+          <li>No automated browser E2E suite yet (manual smoke + pytest/API evidence).</li>
+          <li>DB-persisted metrics/traces are lightweight; not a full observability/alerting platform.</li>
+          <li>Episodic dedupe is service-level (DB unique constraint still a future hardening step).</li>
+          <li>Free-tier cold starts and ephemeral filesystem affect latency and index rebuild behavior.</li>
+          <li>LLM output quality/availability depends on Gemini API quotas/model behavior.</li>
+        </ul>
+      </section>
+
+      <section class="card two">
+        <h2>10. Future scope</h2>
+        <ul>
+          <li>Add <code>list_my_orders</code> tool for natural “show my orders” requests.</li>
+          <li>Add browser E2E tests (Playwright) for login/chat/handoff flows.</li>
+          <li>Add DB-level idempotency/dedupe constraints for concurrent workers.</li>
+          <li>Add real-time support updates (SSE/WebSocket) and SLA/assignment routing.</li>
+          <li>Add richer evaluation dashboard (stored runs, regressions, quality trends).</li>
+          <li>Add stronger PII redaction and production monitoring/alerting.</li>
+        </ul>
+      </section>
+
+      <section class="card">
+        <h2>11. Demo & reproducibility</h2>
+        <p><strong>Live demo:</strong> <a href="https://customer-support-agent-mauve.vercel.app" target="_blank" rel="noopener">https://customer-support-agent-mauve.vercel.app</a><br/>
+        <strong>API:</strong> <a href="https://customer-support-agent-1-amei.onrender.com/health" target="_blank" rel="noopener">https://customer-support-agent-1-amei.onrender.com/health</a></p>
+        <h3>Demo credentials (mock)</h3>
+        <pre>Customer: customer@example.com / CustomerPass123!
+Support:  agent@example.com / AgentPass123!
+Admin:    admin@example.com / AdminPass123!</pre>
+        <h3>Suggested demo flow</h3>
+        <ul>
+          <li>Ask: <code>What is the return window for delivered orders?</code> (grounded + citation)</li>
+          <li>Ask: <code>Can you check order ORD-10001 status?</code> (tool lookup)</li>
+          <li>Ask: <code>Am I eligible for a refund for ORD-10001?</code> (check-only)</li>
+          <li>Ask: <code>I need to talk to a human agent</code> (escalation/handoff)</li>
+          <li>Log in as support agent to claim/reply/resolve.</li>
+        </ul>
+        <p class="small">Evidence files: <code>docs/EVALUATION_REPORT.md</code>, <code>docs/eval_hardening_after.local.json</code>, <code>docs/PROJECT_JOURNEY_AND_DECISIONS.md</code>.</p>
+      </section>
+    </div>
+
+    <div class="footer">Built as a practical AI engineering demo: grounded answers, controlled actions, safe handoff, and measured evidence over claims.</div>
+  </div>
+</body>
+</html>

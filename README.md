@@ -67,7 +67,19 @@ React/Vite (Vercel)
 - **Frontend build:** passes (`npm run build`).
 - **Deployed smoke checks (observed):** `/health` OK, login OK, order lookup OK, KB ingest OK, RAG answer with citations OK, vector search active (semantic+BM25 sources).
 
-Detailed evidence: `docs/EVALUATION_REPORT.md` and `docs/PROJECT_JOURNEY_AND_DECISIONS.md`.
+### Hardening improvement (measured, same local deterministic harness)
+Mock LLM + SQLite + FastAPI TestClient; before/after same 10-scenario suite (`backend/scripts/eval_baseline.py`).
+
+| Metric | Before | After | Change | Why |
+|---|---:|---:|---:|---|
+| Eval pass rate | 7/10 (70.0%) | 10/10 (100.0%) | +30.0 pp (+42.9% relative) | Added code-level injection guard, intent-routing fix, observability p95/traces |
+| Prompt-injection cases | 1/3 (33.3%) | 3/3 (100.0%) | +66.7 pp (+200% relative) | Blocked unsafe prompts before tool/RAG execution; safe refusal + trace + metric |
+| Failed cases | 3 | 0 | -3 | Prompt exfil/data-exfil blocked; ticket idempotency routing fixed |
+| Avg latency (local mock) | 527.81 ms | 497.97 ms | -5.7% | Relative local comparison only (not production SLA) |
+| P95 latency (local mock) | 874.84 ms | 802.36 ms | -8.3% | Relative local comparison only (not production SLA) |
+
+Detailed evidence: `docs/EVALUATION_REPORT.md`, `docs/eval_hardening_after.local.json`, `docs/PROJECT_JOURNEY_AND_DECISIONS.md`.  
+Case-study page (GitHub Pages HTML): `docs/index.html`.
 
 ## Known limitations
 - No real payment/refund execution or real store integrations.
