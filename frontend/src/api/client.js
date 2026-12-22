@@ -1,3 +1,5 @@
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
 const jsonHeaders = () => {
   const headers = { 'Content-Type': 'application/json' }
   const csrf = localStorage.getItem('csrf_token')
@@ -6,7 +8,7 @@ const jsonHeaders = () => {
 }
 
 async function request(path, options = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'include',
     ...options,
     headers: { ...(options.headers || {}) },
@@ -65,3 +67,26 @@ export async function sendChat(message, conversationId) {
     body: JSON.stringify({ message, conversation_id: conversationId || null }),
   })
 }
+export async function getSupportQueue(status) {
+  const q = status ? `?status=${encodeURIComponent(status)}` : ''
+  return request(`/support/queue${q}`)
+}
+export async function getSupportConversation(id) {
+  return request(`/support/conversations/${id}`)
+}
+export async function claimSupportConversation(id) {
+  return request(`/support/conversations/${id}/claim`, { method: 'POST', headers: jsonHeaders() })
+}
+export async function replySupportConversation(id, message) {
+  return request(`/support/conversations/${id}/reply`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify({ message }) })
+}
+export async function resolveSupportConversation(id, payload) {
+  return request(`/support/conversations/${id}/resolve`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload || {}) })
+}
+
+export async function listMyMemories() { return request('/memory/me') }
+export async function deleteMyMemory(id) { return request(`/memory/me/${id}`, { method: 'DELETE', headers: jsonHeaders() }) }
+export async function listSupportTickets(status) { const q = status ? `?status=${encodeURIComponent(status)}` : ''; return request(`/support/tickets${q}`) }
+export async function resolveSupportTicket(id, payload) { return request(`/support/tickets/${id}/resolve`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload || {}) }) }
+export async function reopenSupportTicket(id, payload) { return request(`/support/tickets/${id}/reopen`, { method: 'POST', headers: jsonHeaders(), body: JSON.stringify(payload || {}) }) }
+export async function listSupportEscalations(status) { const q = status ? `?status=${encodeURIComponent(status)}` : ''; return request(`/support/escalations${q}`) }

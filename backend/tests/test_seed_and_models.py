@@ -9,8 +9,8 @@ def test_core_tables_registered():
     expected = {
         "users", "customers", "sessions", "products", "orders", "order_items",
         "conversations", "messages", "support_tickets", "escalations",
-        "tool_executions", "audit_events", "customer_memory",
-        "knowledge_documents", "ingestion_jobs", "knowledge_chunks",
+        "tool_executions", "audit_events", "customer_memory_records",
+        "knowledge_documents", "ingestion_jobs", "knowledge_chunks", "index_states",
     }
     assert expected.issubset(tables)
 

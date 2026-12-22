@@ -31,33 +31,38 @@
 **Tool framework:** schema validation (Pydantic/JSON-schema), server-side authz & ownership checks, timeouts, bounded retries (safe/idempotent only), structured errors, audit events, idempotency keys for record-creating actions. Tool args from model are untrusted inputs.
 
 ### REMEMBER — Memory & persistence
-- **Working memory (conversation-scoped):** recent messages, retrieved evidence, tool results, current intent/slots; loaded per request from DB (stateless handlers).
-- **Episodic memory:** prior interactions, tickets, escalations, actions already performed for the conversation/customer (queried as needed, bounded).
-- **Semantic/customer memory:** limited relevant preferences/context (e.g. preferred contact, recurring issue tags) stored explicitly with consent/scope; optional and minimal initially.
-- **Procedural memory:** behavior instructions and business rules kept in explicit prompts/templates and deterministic code/config — no autonomous self-modifying procedures.
-- **Persistence (finalized):**
-  - **Local/dev:** **SQLite** (approved SQLite-first) via repository/ORM abstraction.
-  - **Deployment:** **Neon Postgres Free** (verified free, persistent) as relational store; same abstraction/migrations target dialect-safe behavior. Host filesystem is not relied on for durable app data.
-  - **Durability model:** relational DB is source of truth for app state and knowledge metadata/chunks (and embedding payloads where feasible). **Chroma** vector index and BM25 files are rebuildable from DB/seed corpus.
-  - Seeded mock e-commerce data; clearly labeled not real external integrations.
+- **Implemented (M0–M4, current):**
+  - **Working memory (conversation-scoped):** recent messages, retrieved evidence, tool results, and conversation state loaded per request from DB (stateless handlers); bounded history window in RAG flow.
+  - **Episodic memory:** **not yet implemented as a dedicated memory subsystem**; prior actions are partially visible via persisted conversations/messages, `ToolExecution`, `SupportTicket`, and `Escalation` records.
+  - **Semantic/customer memory:** **placeholder only** (`customer_memory` key-value table exists in schema but no production memory extraction/retrieval/lifecycle integrated into agent responses).
+  - **Procedural memory:** behavior instructions and business rules kept in explicit prompts/templates and deterministic code/config — no autonomous self-modifying procedures (implemented principle).
+  - **Persistence (implemented):** SQLite local (source of truth in dev/tests), Neon Postgres target planned for deploy verification; Chroma/BM25 rebuildable artifacts; seeded mock e-commerce data.
+
+- **M5 planned (not implemented):** introduce a controlled, customer-scoped memory subsystem and human-support context integration:
+  - **Working memory (M5-A2 implemented & verified locally, not integrated):** deterministic, request-time, temporary context assembly (`backend/app/services/memory/working_memory.py`, `WorkingMemoryAssembler`) for the current authenticated conversation turn. Sources: bounded recent messages, current conversation/control state, recent relevant sanitized tool-execution summaries/results (success/failure, refs, staleness) from **persisted conversation-scoped `ToolExecution` records** (or trusted server-produced typed internal same-turn results only), and relevant order/ticket/escalation references. Includes interface hooks/placeholders for future bounded episodic/semantic memory inputs, but **A2 performs no permanent memory retrieval/writes and no episodic/semantic extraction**. Enforces strict budgets and **strict final serialized budget** (including delimiters/markers/metadata), deterministic truncation (including oversized current user message: keep leading portion + `[truncated]`, never dropped), server-derived customer/conversation isolation, and prompt-injection-safe delimiting of untrusted data. **Historical DB `system` messages are never promoted to trusted instructions** (normalized as untrusted `historical_system`/data context); trusted instructions remain separate and application-controlled. Integration into `RAGChatService`/`AgentOrchestrator` remains a later authorized step (G-A3+).
+  - **Episodic memory:** event-driven/deterministic capture of meaningful outcomes (ticket/escalation creation, tool results, human resolution summaries, key conversation outcomes) with provenance to source records, deduplication, and bounded retrieval for the same authenticated customer.
+  - **Semantic memory:** durable, low-risk, validated preferences/facts only (data minimization, allowlist/rules, provenance/confidence, timestamps, expiry, update/invalidation). **Default plan:** DB/keyword/recency retrieval without mandatory vector search; LLM-assisted extraction only if explicitly approved/configured and schema-validated (never direct write of unvalidated LLM output).
+  - **Procedural memory:** remains explicit and controlled (policies/rules/config/code), not agent-learned or self-modified.
+  - **Privacy/safety (planned):** customer isolation (server-derived `customer_id`), no storage of full transcripts as semantic facts by default, exclusion/redaction of sensitive data classes, retention/expiration, inspect/delete eligible memories, auditable mutations, and treatment of stored memories as untrusted data (not instructions). 
+  - **Existing placeholder:** `customer_memory` table evolved in M5-A1 to typed `customer_memory_records` foundations (implemented/verified); higher-level extraction/lifecycle/controls remain planned. 
+
 
 ### COORDINATE — Single-agent workflow
-Controlled, bounded orchestration (not free-running ReAct without limits):
+- **Implemented (M3/M4, current):** controlled, bounded orchestration in application code.
+  1. Authenticate & resolve customer/user server-side.
+  2. Deterministic intent/capability routing for supported tool scenarios (order lookup, refund eligibility, ticket creation, human escalation) with safe arg extraction/validation and clarify-on-missing-slots.
+  3. Execute validated tools server-side (authz/customer isolation, idempotency for ticket/escalation, audit/tool-execution records) or fall back to grounded RAG Q&A over approved knowledge.
+  4. Persist messages/results/metadata and return user-facing states/refs. LLM not trusted for identity/ownership; bounded steps.
 
-1. Receive message + request/conversation IDs.
-2. Authenticate & resolve customer/role (server-side).
-3. Load working/episodic context (bounded window/summary refs).
-4. Classify intent & required capabilities (policy Q&A / order / refund check / ticket / escalation / ambiguous).
-5. **Escalation/clarification pre-checks:** explicit human request, unsupported/unsafe intent, or missing critical slots → clarify or escalate.
-6. Retrieve knowledge when needed (hybrid + rerank) and capture evidence/scores.
-7. Decide action: respond, ask clarification, call tool(s), or escalate — using multi-signal gating (retrieval relevance/reranker/evidence sufficiency, groundedness checks, tool outcomes, deterministic policy). **LLM self-confidence not sole signal.**
-8. If tool needed: validate permission & args server-side → execute with timeout/retry/idempotency → validate/record result.
-9. Generate grounded response with citations/source refs where appropriate; acknowledge insufficiency; never hallucinate policy.
-10. Determine resolution vs escalation (including repeated-failure/step-limit cases); prevent duplicate ticket/escalation for same unresolved issue.
-11. Persist messages, retrieval/tool/audit events, resolution state; emit traces/metrics.
-12. Return response (streaming where feasible).
+- **M5 planned (not implemented):** extend coordination for memory and human collaboration:
+  1. **Conversation control gate:** before AI generation/tool action, check server-side conversation control state (AI active vs human requested/claimed/resolved). If human-controlled, restrict/pause AI auto-responses and route to human-support path; prevent conflicting simultaneous replies.
+  2. **Memory-aware context:** load working/episodic/semantic memory (scoped, bounded, validated) as untrusted context signals.
+  3. **Repeat-prevention:** detect existing open/escalated/unresolved ticket/escalation for the same conversation/issue context and avoid duplicate creation (reuse/link and inform user/support).
+  4. **Human takeover lifecycle:** AI escalation/request → escalation+ticket visibility → support claim/lock → human reply/takeover (AI paused/restricted) → resolve or return-to-AI (if approved) → preserve full history/audit.
+  5. **Deterministic transitions & concurrency:** server-enforced state machine with optimistic/version checks or equivalent locking semantics to avoid double-claim and AI/human race conflicts.
 
-**Bounds:** max agent steps, max tool calls/retries, per-tool and overall timeouts, token/context budgets, max retrieval iterations.
+**Bounds (current + planned):** max agent steps/tool calls/retries/timeouts, token/context budgets, bounded memory retrieval/window sizes, and auditable state transitions. 
+
 
 ## 3. High-level component diagram (logical)
 ```text
@@ -122,12 +127,15 @@ Core entities with PKs, FKs, timestamps (`created_at/updated_at`), soft-delete/s
 
 Indexes: `orders(customer_id, order_number)`, `messages(conversation_id, created_at)`, `tickets(idempotency_key)`, `escalations(conversation_id,status)`, `chunks(document_id)`, `audit_events(timestamp, resource_type)`.
 
-## 7. Frontend architecture (proposed)
-- React + Vite + TypeScript (preferred) SPA; API client module with auth handling and typed DTOs.
-- **Customer:** chat UI with conversation list, message stream, loading/stream states, citations, order/ticket/escalation cards, clear errors.
-- **Support:** escalation queue/detail, context panel (reason, summary, history, order, tool actions), claim/reply/resolve flows.
-- **Admin:** document CRUD/upload, ingestion status, evaluation summaries, operational metrics, audit viewer.
-- State kept simple (React Query/fetch + local state) to avoid unnecessary dependencies.
+## 7. Frontend architecture
+- **Implemented (M3/M3.1, current):** React + Vite SPA (JS) with customer-only chat UI, login/logout/session bootstrap, conversation list/history, message send/receive, citations, loading/error states, dev proxy/API client with cookie + CSRF handling. Non-customer roles are blocked from the customer chat view.
+- **M5 planned (not implemented):**
+  - **Support dashboard (planned):** role-based routing/views for `support_agent` (and admin as applicable) showing open/pending/escalated/claimed ticket/escalation queues, case detail, conversation history, customer/order/tool-action context, memory highlights where appropriate, and actions: claim/takeover, reply as human agent, resolve, reopen, release/return control (if approved).
+  - **Conversation control UI:** clear indicator of current controller (`AI`, `human requested/escalated`, `human active`, `resolved/returned`) and restricted/disabled customer-AI actions according to server state.
+  - **Customer UI (planned extension):** compatibility preserved; optional transparency/controls for eligible memories (inspect/delete) subject to approved scope.
+  - **State/transport:** continue simple fetch/client + local state (no mandatory heavy dependencies); all authorization enforced server-side. 
+  - **Admin:** document management already exists via APIs (M2/M2.1) and admin views remain largely M6+ except minimal support-relevant visibility if required. 
+
 
 ## 8. Deployment & runtime (finalized for M1 planning)
 - **Local dev:** FastAPI + **SQLite** + **Chroma (persistent local)** + BM25 + Vite dev server; Docker optional for reproducibility.
@@ -142,12 +150,12 @@ Indexes: `orders(customer_id, order_number)`, `messages(conversation_id, created
 - **Secrets:** env vars only; never committed.
 
 ## 10. Cross-cutting concerns
-- **Observability:** structured JSON logs, correlation IDs, per-component latency, token/cost estimates, tool/retrieval traces, audit log; sensitive data redacted.
-- **Security:** authn/authz/RBAC, customer isolation, prompt-injection hardening (untrusted user/retrieved content), strict tool schemas/validation, server-side policy enforcement.
-- **Reliability:** bounded retries/backoff, graceful degradation (provider/retrieval/tool failures, quota exhaustion), health checks, idempotency and deduplication.
+- **Observability:** structured JSON logs, correlation IDs, per-component latency, token/cost estimates, tool/retrieval traces, audit log; sensitive data redacted. (M5 planned: audit memory mutations and human takeover actions.)
+- **Security:** authn/authz/RBAC, customer isolation, prompt-injection hardening (untrusted user/retrieved content), strict tool schemas/validation, server-side policy enforcement. (M5 planned: memory prompt-injection resistance, PII minimization/retention controls, CSRF/authz on support and memory endpoints, concurrency-safe state transitions.)
+- **Reliability:** bounded retries/backoff, graceful degradation (provider/retrieval/tool failures, quota exhaustion), health checks, idempotency and deduplication. (M5 planned: dedup/repeat-escalation prevention, takeover conflict prevention, deterministic lifecycle transitions.) 
 
-## 11. Open verification items (M1–M2 gates)
-- Measure `sentence-transformers` + Chroma + FastAPI memory/CPU/startup on Render free; tune lazy loading/batch sizes if needed.
-- Validate Neon pooled/direct connection and cold-resume behavior; confirm migrations work on both SQLite (dev) and Postgres (deploy).
-- Confirm live Groq/Gemini model IDs, tool-calling/JSON reliability, and free-tier quotas at implementation time; keep config-driven fallbacks.
-- Establish hybrid retrieval baseline metrics before any reranker experiment; only enable reranker with measured gain and acceptable latency/memory.
+
+## 11. Open verification items
+- **Carryover (M1–M4 gates):** measure `sentence-transformers` + Chroma + FastAPI memory/CPU/startup on Render free; validate Neon pooled/direct connection, cold-resume, and migrations on SQLite/Postgres; confirm live Groq/Gemini model IDs/tool behavior/quotas; reranker remains OFF pending measured gain/cost.
+- **M5 planning gates (require approval before implementation):** memory extraction default (deterministic/rule-based vs optional validated LLM-assisted), memory retrieval mechanism (DB/keyword/recency default; no mandatory vector search), `CustomerMemory` schema evolution/migration strategy, conversation control state model + AI handback policy, concurrency/locking approach, and customer memory self-service/dashboard scope. No M5 implementation until explicitly approved. 
+

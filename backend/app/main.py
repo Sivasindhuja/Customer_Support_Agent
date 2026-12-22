@@ -12,10 +12,13 @@ from app.api.routes.auth import router as auth_router
 from app.api.routes.chat import router as chat_router
 from app.api.routes.health import router as health_router
 from app.api.routes.knowledge import router as knowledge_router
+from app.api.routes.support import router as support_router
+from app.api.routes.memory import router as memory_router
 from app.core.config import get_settings
 from app.core.logging import setup_logging
 from app.db.session import SessionLocal
 from app.services.auth_service import get_session_by_id
+from app.services.observability.metrics import metrics
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +31,17 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
         try:
             response = await call_next(request)
         except Exception:
+            duration_ms = (time.perf_counter() - start) * 1000
+            metrics.record_request(path=request.url.path, method=request.method, status_code=500, latency_ms=duration_ms)
             logger.exception(
                 "unhandled_exception",
                 extra={"request_id": request_id, "path": request.url.path, "method": request.method},
             )
             return JSONResponse(status_code=500, content={"detail": "Internal server error", "request_id": request_id})
-        duration_ms = int((time.perf_counter() - start) * 1000)
+        duration_ms = (time.perf_counter() - start) * 1000
+        metrics.record_request(path=request.url.path, method=request.method, status_code=response.status_code, latency_ms=duration_ms)
         response.headers["X-Request-ID"] = request_id
-        response.headers["X-Process-Time-Ms"] = str(duration_ms)
+        response.headers["X-Process-Time-Ms"] = str(int(duration_ms))
         logger.info(
             "request_completed",
             extra={
@@ -140,3 +146,5 @@ app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(knowledge_router)
 app.include_router(chat_router)
+app.include_router(support_router)
+app.include_router(memory_router)

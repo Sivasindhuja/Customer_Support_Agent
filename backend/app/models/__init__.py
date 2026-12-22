@@ -2,7 +2,7 @@ from app.models.entities import (  # noqa: F401
     AuditEvent,
     Conversation,
     Customer,
-    CustomerMemory,
+    CustomerMemoryRecord,
     Escalation,
     IndexState,
     IngestionJob,

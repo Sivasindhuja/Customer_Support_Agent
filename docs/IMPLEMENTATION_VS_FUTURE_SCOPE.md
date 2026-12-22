@@ -2,16 +2,19 @@
 
 This document distinguishes what will be **IMPLEMENTED** (built and tested), **SIMULATED/LIMITED** (mock/local/constrained demonstration), and **FUTURE SCOPE** (architecturally considered but not deployed as production-grade infrastructure under current free-tier constraints). Status labels will be kept accurate as milestones progress.
 
-## Current M0 classification (planned, finalized decisions)
-| Area | Planned classification | Notes |
+## Current classification (updated through M4 implemented, M5 planned)
+
+| Area | Classification | Notes |
 |---|---|---|
-| Single-agent e-commerce support (chat, retrieval, 4 tools, escalation, dashboards) | IMPLEMENTED (target) | Core product scope per spec. |
-| SQLite local persistence + seeded mock e-commerce data | IMPLEMENTED (local) | SQLite-first for dev/tests. |
-| Deployed relational persistence via Neon Postgres Free | IMPLEMENTED (target, verified free persistence) | Selected to avoid ephemeral-host data loss; subject to Neon free quotas (1GB, CU-hours, egress). Not enterprise HA Postgres. |
-| LLM providers (Groq primary, Gemini fallback) | IMPLEMENTED with provider abstraction | Free-tier, quota-limited; graceful degradation required. |
-| Local embeddings (`all-MiniLM-L6-v2`) + Chroma vector index + BM25 + RRF + ingestion/lifecycle | **IMPLEMENTED (M2, local verified baseline)** | TXT/MD/PDF ingestion, deterministic chunking, durable DB source-of-truth (binary embeddings), rebuildable Chroma/BM25, admin-only management, approved-only retrieval filtering, measured eval. Reranker optional/off by default. Deploy/Neon runtime verification pending. |
-| Real payment/shipping/order management integrations | SIMULATED/LIMITED | Mock/seeded data only; no real external side effects. |
-| Dedicated managed vector DB, Redis, distributed queues, load balancing/replicas/autoscaling/HA/DR/multi-region, advanced distributed tracing, external approval/real integrations | FUTURE SCOPE | See details below. |
+| Single-agent e-commerce support (chat, retrieval, 4 tools, escalation) | **IMPLEMENTED (M0–M4, local verified)** | Grounded RAG chat, order lookup, deterministic non-refunding refund eligibility, ticket creation, human escalation with server-side authz/isolation, idempotency and audit. |
+| SQLite local persistence + seeded mock e-commerce data | **IMPLEMENTED (local)** | SQLite-first for dev/tests; seeded demo users/orders/knowledge. |
+| Deployed relational persistence via Neon Postgres Free | **PLANNED/target (not yet runtime-verified)** | Selected for durable free-tier deploy; SQLite/Postgres compatibility to be validated (carryover). |
+| LLM providers (Groq primary, Gemini fallback) | **IMPLEMENTED abstraction / SIMULATED in tests; live APIs NOT TESTED** | Config-driven provider/fallback with mockable tests; live Groq/Gemini behavior/quotas unverified. |
+| Local embeddings (`all-MiniLM-L6-v2`) + Chroma vector index + BM25 + RRF + ingestion/lifecycle | **IMPLEMENTED (M2, local verified baseline)** | TXT/MD/PDF ingestion, deterministic chunking, durable DB source-of-truth (binary embeddings), rebuildable Chroma/BM25, admin-only management, approved-only retrieval, measured eval. Reranker OFF by default. Deploy/Neon runtime pending. |
+| **Customer memory (working/episodic/semantic) and privacy/lifecycle controls** | **PLANNED (M5, not implemented)** | Design/planning only as of 2026-11-15. Existing `customer_memory` table is a placeholder (not integrated). Implementation requires approved schema/migration, deterministic/event-driven capture, validated extraction, scoped retrieval, retention/expiry and customer controls. No autonomous learning/self-modifying procedures. |
+| **Human support dashboard, ticket/escalation management UI, human takeover/conversation control** | **PLANNED (M5, not implemented)** | Escalation/ticket records and escalation tool exist (M4), but no support dashboard, claim/reply/resolve/reopen UI/APIs, or enforced AI-human conversation control state machine yet. |
+| Real payment/shipping/order management integrations | **SIMULATED/LIMITED** | Mock/seeded data only; no real external side effects. `check_refund_eligibility` is non-refunding. |
+| Dedicated managed vector DB, Redis, distributed queues, load balancing/replicas/autoscaling/HA/DR/multi-region, advanced distributed tracing, external approval/real integrations | **FUTURE SCOPE** | See details below (no Redis/queue planned for M5 by default). |
 
 ## Future-scope infrastructure and capabilities
 

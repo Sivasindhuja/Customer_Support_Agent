@@ -54,13 +54,26 @@ class Settings(BaseSettings):
     groq_model: str = Field(default="openai/gpt-oss-120b", alias="GROQ_MODEL")
     groq_base_url: str = Field(default="https://api.groq.com/openai/v1", alias="GROQ_BASE_URL")
     gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
-    gemini_model: str = Field(default="gemini-1.5-flash", alias="GEMINI_MODEL")
+    gemini_model: str = Field(default="gemini-flash-lite-latest", alias="GEMINI_MODEL")
     llm_timeout_seconds: float = Field(default=30.0, alias="LLM_TIMEOUT_SECONDS")
     llm_max_tokens: int = Field(default=700, alias="LLM_MAX_TOKENS")
     llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
     chat_history_max_messages: int = Field(default=12, alias="CHAT_HISTORY_MAX_MESSAGES")
     retrieval_min_score: float = Field(default=0.0, alias="RETRIEVAL_MIN_SCORE")  # 0 = no hard gating in M3
     chat_rate_limit_per_minute: int = Field(default=30, alias="CHAT_RATE_LIMIT_PER_MINUTE")
+
+    # Memory (M5-A1 foundations; deterministic, DB-based retrieval, no vector search)
+    memory_episodic_ttl_days: int = Field(default=180, alias="MEMORY_EPISODIC_TTL_DAYS")
+    memory_semantic_ttl_days: int = Field(default=365, alias="MEMORY_SEMANTIC_TTL_DAYS")
+    memory_retrieval_limit: int = Field(default=10, alias="MEMORY_RETRIEVAL_LIMIT")
+
+    # M5-A2 working memory assembly (deterministic, request-time, no retrieval/writes)
+    working_memory_max_messages: int = Field(default=20, alias="WORKING_MEMORY_MAX_MESSAGES")
+    working_memory_max_tool_results: int = Field(default=5, alias="WORKING_MEMORY_MAX_TOOL_RESULTS")
+    working_memory_max_chars_total: int = Field(default=8000, alias="WORKING_MEMORY_MAX_CHARS_TOTAL")
+    working_memory_max_chars_per_message: int = Field(default=1200, alias="WORKING_MEMORY_MAX_CHARS_PER_MESSAGE")
+    working_memory_max_chars_per_tool_result: int = Field(default=800, alias="WORKING_MEMORY_MAX_CHARS_PER_TOOL_RESULT")
+    working_memory_tool_result_stale_seconds: int = Field(default=3600, alias="WORKING_MEMORY_TOOL_RESULT_STALE_SECONDS")
 
     @property
     def cors_origins_list(self) -> List[str]:

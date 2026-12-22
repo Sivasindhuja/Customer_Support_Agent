@@ -1,10 +1,11 @@
 # AI-Powered E-Commerce Customer Support Agent
 
-M0 architecture/planning complete. **M1 (Backend and Database Foundation) implemented and verified locally** (pending approval before M2).
+AI-powered e-commerce customer support system (single-agent, KARC) with grounded RAG, controlled support tools, auditable actions, and human handoff.
 
-- Work directory: `E:\ai-ecommerce-support-agent`
+- Work directory: `E:i-ecommerce-support-agent`
 - Documentation: see `docs/`
-- Status: local backend foundation runnable/tested on SQLite; **not deployed**.
+- Status (local, SQLite): M1-M4 implemented/verified; M5 memory+support handoff WIP present and passing local tests (**not deployed**; live Groq/Gemini/Neon/Render not verified in this workspace run).
+- Evidence: see `docs/EVALUATION_REPORT.md` (local measured test run) and `GET /metrics` for basic runtime counters.
 
 ## Constraints
 - Free-tier-only target (no mandatory paid dependencies).
@@ -41,7 +42,7 @@ set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -c "from
 cd backend
 set PYTHONPATH=. && set DATABASE_URL=sqlite:///../data/app.db && python -m uvicorn app.main:app --reload --port 8000
 ```
-- Health: `GET http://localhost:8000/health`
+- Health/metrics: `GET http://localhost:8000/health`, `GET http://localhost:8000/metrics`
 - Auth: `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` (CSRF required for unsafe cookie-auth requests; `/auth/login` exempt as auth entry point)
 - M3/M4 chat (customer, session + CSRF for unsafe requests): `POST /conversations`, `GET /conversations`, `GET /conversations/{id}`, `POST /chat` (grounded RAG + controlled tools: order lookup, refund eligibility check [non-refunding], support ticket creation, human escalation; server-side authz/isolation/audit)
 

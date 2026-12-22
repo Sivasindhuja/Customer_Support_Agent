@@ -288,5 +288,127 @@ Chronological engineering record. Each milestone documents intended work, implem
 - **Implemented:** yes (local backend + tests).
 - **Tested and passed:** M4 tool/orchestration tests and full backend regression (55 passed).
 - **Not tested:** live LLM tool selection, Postgres/Neon runtime, deployment, exhaustive adversarial scenarios.
-- **Deferred:** M5+ (memory, support dashboard, human-in-the-loop UI/workflows, evaluation/observability, hardening/deployment).
-- **GATE:** M4 complete/reported; **stop before M5**, awaiting explicit approval. No M5 started.
+- **Deferred:** M5+ implementation (memory, support dashboard, human-in-the-loop UI/workflows, evaluation/observability, hardening/deployment).
+- **GATE:** M4 complete/reported; **M5 implementation not started**. M5 planning explicitly approved and documented (2026-11-15); awaiting explicit approval before any M5 implementation.
+
+## 2026-11-15 — M5 planning only (memory and human support dashboard)
+
+### State preserved (verified)
+- Workspace/git root: `E:\ai-ecommerce-support-agent`; HEAD `f8b6335ada8f017bacac4b79e300163a2db97f2e`; working tree clean at planning start. No application code modified, no migrations created, no commits rewritten.
+
+### Inspected (evidence for planning)
+- Docs: `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md`, `docs/IMPLEMENTATION_PLAN.md`, `docs/IMPLEMENTATION_VS_FUTURE_SCOPE.md`, `docs/TESTING.md`, `docs/DEPLOYMENT.md`, `README.md`.
+- Backend: models (`entities.py` incl. `Conversation`, `Message`, `SupportTicket`, `Escalation`, `ToolExecution`, `AuditEvent`, placeholder `CustomerMemory`), auth deps/routes/CSRF-session model, chat routes/schemas/services (`conversation_service`, `rag_chat`), agent orchestration/tools/executor, knowledge/LLM modules, DB/session/init.
+- Frontend: `frontend/src/App.jsx`, `frontend/src/api/client.js` (customer-only chat UI, cookie+CSRF API client).
+
+### Planned (not implemented)
+- **Memory (M5):** typed customer-scoped working/episodic/semantic memory design with provenance, retention/expiry, validation, isolation, prompt-injection resistance, and privacy controls; procedural memory remains explicit/configured. Deterministic/event-driven capture and DB-based retrieval planned.
+- **Human support (M5):** support-agent RBAC APIs and functional React dashboard for queue/detail/claim/reply/resolve/reopen, human takeover with server-enforced conversation control state machine, AI pause/restriction during human control, dedup/repeat-escalation prevention, and concurrency/conflict safeguards integrated with existing M4 ticket/escalation/tool records.
+- **Documentation updated:** `docs/IMPLEMENTATION_PLAN.md`, `docs/ARCHITECTURE.md`, `docs/ARCHITECTURE_DECISIONS.md`, `docs/IMPLEMENTATION_VS_FUTURE_SCOPE.md`, `docs/TESTING.md`, and this log marked as planning/approved design (not implemented).
+
+### Architectural decisions approved (2026-11-15) — per-stage implementation authorization required
+1. **Memory extraction:** deterministic.
+2. **Memory retrieval:** database-based; no mandatory vector search.
+3. **Conversation control:** explicit server-enforced state machine.
+4. **Concurrency:** optimistic locking/version checks.
+5. **Customer memory self-service:** inspect and delete eligible memories.
+6. **Support dashboard:** functional React dashboard.
+
+**Recorded in:** ADR-017 and ADR-018 marked **APPROVED design**. `docs/IMPLEMENTATION_PLAN.md` updated with approved stage sequence (M5-A1–A5, M5-B1–B4, M5-C), per-stage specs, global implementation approval checklist, separate approval gate for every stage, and mandatory safety invariants.
+
+## 2026-11-15 — M5-A2 planning only (working memory assembly, refined)
+
+### State verified (no implementation)
+- **Workspace/Git root:** `E:\ai-ecommerce-support-agent` (confirmed; `C:\Users\sindh\RAG` not modified).
+- **HEAD:** `f8b6335ada8f017bacac4b79e300163a2db97f2e` (unchanged).
+- **Working tree:** M5-A1 changes and prior planning docs present/uncommitted as before; this step updates planning/documentation only. No application code, migrations, dependency installs, or M5-A2 implementation started.
+
+### Inspected (evidence for planning)
+- M5-A1 implementation: `customer_memory_records` model/migration, `services/memory/{repository,types}`, config, and foundation tests.
+- Existing conversation/message/tool/orchestration structures: `services/chat/{conversation_service,rag_chat}.py`, `services/agent/{orchestrator,tools,executor}.py`, `models/entities.py` (`Conversation`, `Message`, `ToolExecution`, tickets/escalations), and chat API flow.
+
+### Planned refinements applied (M5-A2, not implemented)
+- **System role safety:** historical DB messages (including `role='system'`) are normalized as untrusted context (e.g. `historical_system`) and **never** promoted to trusted system instructions; trusted instructions remain separate/application-controlled.
+- **Tool result trust:** prefer persisted, conversation-scoped `ToolExecution` records; optional same-turn `current_tool_results` accepted only as trusted server-produced typed/validated internal structures (never arbitrary client-supplied results), with identical sanitization/untrusted-data handling.
+- **Oversized current message:** deterministic handling — current user message never dropped; retain leading/head portion up to allowed budget with explicit `[truncated]` marker, hard limits preserved.
+- **Strict final budget:** `max_chars_total` enforced on the **final rendered/serialized** bundle (including delimiters/labels/metadata/markers) via post-render measurement and deterministic trimming; never exceeded.
+- **Tests:** added acceptance criteria for system-role injection/trusted separation, untrusted tool-result injection/trust boundary, oversized current message behavior, and exact final serialized budget enforcement.
+
+**Documentation updated:** `docs/IMPLEMENTATION_PLAN.md`, `docs/ARCHITECTURE.md`, `docs/TESTING.md`, `docs/ARCHITECTURE_DECISIONS.md` (note), and this log.
+
+### Status (planning step)
+- **Implemented/Tested:** none for M5-A2 at planning time (planning/documentation only).
+- **GATE:** revised M5-A2 plan ready for final review; **await explicit authorization to begin M5-A2 implementation (G-A2)**.
+
+---
+
+## 2026-11-15 — M5-A2 implementation (G-A2 authorized, implemented & verified locally)
+
+### Authorization and scope
+- **Authorized:** M5-A2 implementation (G-A2). **Not authorized/started:** M5-A2 integration into `RAGChatService`/`AgentOrchestrator`/chat flow, episodic/semantic extraction or permanent memory retrieval/writes, M5-A3+ stages, schema migrations, dependency installs.
+
+### State
+- **Workspace/Git root:** `E:\ai-ecommerce-support-agent` (verified; `C:\Users\sindh\RAG` not modified). **HEAD:** `f8b6335ada8f017bacac4b79e300163a2db97f2e` (unchanged). **No commits created/pushed; history not rewritten.**
+
+### Implemented (M5-A2 only)
+- `backend/app/core/config.py`: added working-memory budget/staleness settings (`WORKING_MEMORY_MAX_MESSAGES`, `WORKING_MEMORY_MAX_TOOL_RESULTS`, `WORKING_MEMORY_MAX_CHARS_TOTAL`, `WORKING_MEMORY_MAX_CHARS_PER_MESSAGE`, `WORKING_MEMORY_MAX_CHARS_PER_TOOL_RESULT`, `WORKING_MEMORY_TOOL_RESULT_STALE_SECONDS`).
+- `backend/app/services/memory/types.py`: added `WorkingMemoryBudget`, `NormalizedMessage`, `NormalizedToolResult`, `WorkingMemoryBundle`.
+- `backend/app/services/memory/working_memory.py`: new deterministic, request-time, read-only `WorkingMemoryAssembler` (server-derived customer/conversation scoping; DB `ToolExecution`-preferred tool context; trusted server-produced typed same-turn results only when explicitly marked; role normalization with historical `system` -> untrusted `historical_system`; bounded/sanitized/allowlisted summaries; deterministic selection/ordering/truncation; oversized current-message handling keeping leading portion + `[truncated]`; strict post-render final serialized budget enforcement; prompt-safe delimited untrusted blocks; placeholders for future memory inputs).
+- `backend/app/services/memory/__init__.py`: exports assembler/bundle/budget.
+- `backend/tests/test_working_memory.py`: 10 tests for required acceptance criteria (selection/current-turn-once, ordering, system-role safety, tool-result trust/injection/sanitization, failed+stale, oversized current message, exact final serialized budget+determinism, customer/conversation isolation, empty/malformed/huge inputs, prompt-injection-safe framing).
+
+### Verification (SQLite, Windows, Python 3.11)
+- `cd backend && PYTHONPATH=. python -m pytest tests/test_working_memory.py -q` → **10 passed** (1.86s).
+- `cd backend && PYTHONPATH=. python -m pytest -q` → **76 passed, 0 failed, 961 warnings in 69.62s (0:01:09)**.
+- Warnings unchanged/external: `chromadb==0.5.23` `PydanticDeprecatedSince211` via Pydantic 2.12.5.
+
+### Not implemented / unverified (unchanged)
+- No integration into RAG/orchestrator/chat; no extraction/permanent memory retrieval/writes; no M5-A3+; no migrations. Live Groq/Gemini APIs, PostgreSQL/Neon runtime, Render/Neon deployment, browser-automated E2E remain **NOT TESTED**.
+
+### Gate
+- **M5-A2 implemented and verified locally. Await explicit authorization for G-A3 / next stage (or integration) as defined by the approved plan.** No further M5 implementation performed.
+
+## 2026-11-15 — M5-A1 implementation (memory model & foundations, authorized)
+
+### Authorization / boundaries
+- **Explicit authorization received:** "I authorize M5-A1 implementation".
+- **Scope executed:** M5-A1 only (memory persistence foundations). No extraction pipelines, no agent/orchestrator/chat behavior integration, no customer memory APIs/UI, no support dashboard/takeover changes, no M5-A2+ work, no M6.
+
+### Implemented
+- **Schema/model:** replaced placeholder `customer_memory` key-value model with typed, customer-scoped `customer_memory_records` (`backend/app/models/entities.py`, `__init__.py`) supporting episodic/semantic records with provenance/source refs, timestamps, status/eligibility, confidence/importance (optional), retention/expiry (`expires_at`, `deleted_at`), metadata, and indexes for DB-based customer/type/status/expiry/updated queries.
+- **Migration:** added `backend/alembic/versions/c1a4e8f9d2b0_m5_a1_memory_foundations.py` (revises `bcc5b3de57a6`) to create `customer_memory_records` and drop unused placeholder `customer_memory`; downgrade restores placeholder table. SQLite upgrade/downgrade smoke verified.
+- **Config:** added M5 memory foundation defaults in `backend/app/core/config.py` (`MEMORY_EPISODIC_TTL_DAYS`, `MEMORY_SEMANTIC_TTL_DAYS`, `MEMORY_RETRIEVAL_LIMIT`) — DB-based retrieval, no vector search.
+- **Services/repository:** added `backend/app/services/memory/{__init__,types,repository}.py` with typed create/query primitives and customer-scoped repository operations (create, get-by-id-for-customer, list/filter, active DB retrieval, update, mark deleted, hard delete) enforcing customer scoping and excluding deleted/expired records in active retrieval.
+- **Tests updated/added:** `backend/tests/test_memory_foundations.py` (new: table presence, provenance fields, customer isolation, active retrieval filtering, scoped update/delete behavior, Alembic upgrade/downgrade smoke); `backend/tests/test_seed_and_models.py` updated for evolved schema (`customer_memory_records`, `index_states`).
+
+### Verification (actual)
+- `cd backend && PYTHONPATH=. python -m pytest tests/test_memory_foundations.py tests/test_seed_and_models.py tests/test_db_migration_compat.py -q` → **10 passed**.
+- `cd backend && PYTHONPATH=. python -m pytest -q` → **61 passed, 961 warnings in 60.89s** (warnings: existing external `chromadb` `PydanticDeprecatedSince211` only).
+
+### Limitations / notes
+- **A1 foundations only:** no deterministic extraction pipelines, no working-memory assembly integration, no episodic/semantic capture/retrieval behavior in chat/orchestrator, no customer memory inspect/delete API/UI, no support/takeover/dashboard changes.
+- **Postgres/Neon runtime:** migration and full suite not executed on Postgres/Neon (SQLite verified).
+- **Deletion semantics in A1:** repository supports scoped mark-deleted/hard-delete primitives; customer-facing inspect/delete API, audit events, and full lifecycle policy enforcement are planned for later approved stages (A5+).
+
+### Corrective update — M5-A1 migration data-preservation (approved, 2026-11-15)
+
+**Scope (authorized):** `backend/alembic/versions/c1a4e8f9d2b0_m5_a1_memory_foundations.py` and directly relevant migration tests (`backend/tests/test_memory_foundations.py`) only. No chat/orchestrator/frontend/memory-extraction changes, no unrelated migrations, no M5-A2.
+
+**Upgrade correction (implemented):** before dropping `customer_memory`, all existing legacy rows are preserved into `customer_memory_records` (safe if table absent/empty; deterministic ordered copy with count verification, no silent skips).
+- **Mapping:** `id`/`customer_id`/`memory_key`/`created_at`/`updated_at` preserved; `memory_value -> content`; `memory_type='semantic'` (legacy classification only); `status='inactive'` (not auto-retrieved as trusted active memory); `source_type='legacy_customer_memory'`; original `source` preserved in explicit provenance `source_ref_json` (`{"legacy_table":"customer_memory","legacy_source":<value|null>}`); `metadata_json={"legacy_classification":"semantic"}`; `confidence`/`importance`/`source_id`/actor/provenance FKs/`expires_at`/`deleted_at` not invented (NULL).
+
+**Downgrade correction (implemented):** restores `customer_memory` schema and **preserves recoverable legacy records** by copying back rows where `source_type='legacy_customer_memory'` (IDs/content/key/timestamps and original `source` recovered from provenance). If **any non-legacy records** exist in `customer_memory_records`, downgrade **fails explicitly** with a clear error and does not drop/modify data (prevents silent discard of incompatible records).
+
+**Tests added/updated (disposable SQLite, actual row-content verification):** empty old table; one legacy record; multiple records/different customers; preservation of IDs/content/source/timestamps/mapping; legacy records inactive (excluded from active retrieval); upgrade→downgrade→upgrade with restored legacy contents; downgrade blocked with intact data when non-legacy records exist; FK/index integrity after data-preserving upgrade.
+
+**Verification (actual):**
+- `cd backend && PYTHONPATH=. python -m pytest tests/test_memory_foundations.py -q` → **11 passed**.
+- `cd backend && PYTHONPATH=. python -m pytest tests/test_db_migration_compat.py tests/test_seed_and_models.py -q` → **4 passed**.
+- `cd backend && PYTHONPATH=. python -m pytest -q` (final full regression, post-correction) → **66 passed, 961 warnings in 90.01s (0:01:30)**. `tests/test_memory_foundations.py` (11 tests, including migration data-preservation/safety cases) included in full suite. Warnings unchanged category: external `chromadb` `PydanticDeprecatedSince211` only.
+
+### Status
+- **M5-A1:** implemented and verified locally (SQLite) with data-preserving migration correction and final full regression pass — **G-A1 complete**.
+- **G-A2+:** **not authorized**. Awaiting explicit authorization to begin **M5-A2**. No M5-A2+ implementation started. No commits created, no history rewritten. 
+ 
+ 
+

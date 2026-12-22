@@ -30,6 +30,8 @@ class ConversationOut(BaseModel):
     id: str
     customer_id: str
     status: str
+    control_mode: Optional[str] = "ai"
+    assigned_agent_id: Optional[str] = None
     title: Optional[str] = None
     last_message_at: Optional[datetime] = None
     created_at: datetime

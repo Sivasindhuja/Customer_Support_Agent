@@ -54,6 +54,17 @@
 | Security review | Code review + API/proxy checks | **PASS (scoped)** — CSRF exemptions limited to `/auth/login`,`/auth/register`; missing/invalid CSRF on unsafe cookie-auth → 403; admin endpoint as customer → 403; cross-customer conversation access → 404. |
 | Live Groq/Gemini smoke tests | Config/credential inspection | **NOT TESTED** — `GROQ_API_KEY`/`GEMINI_API_KEY` unset, no `.env`; no live-provider success simulated. |
 
+## 3.2 Executed M5-A1 verification (actual)
+
+**Environment:** Windows, Python 3.11, local SQLite, `E:\ai-ecommerce-support-agent` (2026-11-15). M5-A1 authorized and implemented (foundations only, with approved data-preservation migration correction); G-A2+ not authorized.
+
+| Check | Command | Result |
+|---|---|---|
+| M5-A1 memory foundations + migration data-preservation/safety | `cd backend && PYTHONPATH=. python -m pytest tests/test_memory_foundations.py -q` | **PASS — 11 passed**. Covers typed `customer_memory_records` schema/foundations, provenance/lifecycle fields, customer-scoped create/read/list/update/delete primitives, active DB-based retrieval filtering (status/expiry, no vector search), and migration `c1a4e8f9d2b0` **data-preserving** behavior: empty old table; single/multiple legacy rows across customers; preserved IDs/customer_id/memory_key->key, memory_value->content, source/timestamps and explicit legacy provenance (`legacy_customer_memory`, `source_ref_json`, legacy classification), mapped as `semantic`/`inactive` (excluded from active retrieval) with no invented confidence/importance/provenance; upgrade→downgrade→upgrade with recoverable legacy restoration (actual row contents verified); downgrade **fails explicitly** when non-legacy records exist with data left intact; FK/index integrity verified. |
+| Migration compatibility + schema registration (related) | `cd backend && PYTHONPATH=. python -m pytest tests/test_db_migration_compat.py tests/test_seed_and_models.py -q` | **PASS — 4 passed**. |
+| Full regression (M1–M4 + M5-A1, final post-correction) | `cd backend && PYTHONPATH=. python -m pytest -q` | **PASS — 66 passed, 961 warnings in 90.01s (0:01:30)**. Includes `tests/test_memory_foundations.py` (11 tests, migration data-preservation/safety included). Warnings unchanged category: external `chromadb` `PydanticDeprecatedSince211` only. | 
+
+
 **M3.1 defect fix (genuine M3):** monotonic/aware message timestamp handling in `conversation_service.add_message` to prevent ordering nondeterminism (fixed regression, full suite passed).
 
 **M2/M2.1/M3 automated coverage (current):** prior M2/M2.1 coverage plus M3 chat tests (grounded/citations/continuity/insufficient-evidence/authz-ownership, mocked LLM/retrieval) and M3.1 proxy/API integration evidence.
@@ -83,25 +94,48 @@
 - **Dependency warnings/vulns:** 961 pytest warnings (all external `chromadb` `PydanticDeprecatedSince211`); frontend `npm audit` reported 2 vulnerabilities (deferred).
 - **Migration safety (edge case):** `bcc5b3de57a6` adds non-nullable `knowledge_documents.is_approved`/`index_generation` without server defaults; upgrade/downgrade cycle passes on disposable empty SQLite, but applying to a DB with pre-existing populated `knowledge_documents` rows may be unsafe without defaults. Expected M1→M2 path had no knowledge population; no corrective migration added (committed history preserved). Postgres behavior unverified.
 
-## 5. Planned test layers (M3–M7)
+## 5. Planned test layers (M5–M7)
 
 ### 5.1 Unit tests
 - Policy/rules (deterministic refund eligibility, no refund side effects), tool validation/idempotency guards, authz helpers, redaction/config/prompt helpers.
+- **M5 planned (memory):** memory extraction/validation rules, allowlist/rejection of unsafe or high-risk data, provenance/confidence handling, update/conflict resolution, expiry/retention logic, prompt sanitization/formatting of stored memories as untrusted data.
+- **M5-A2 implemented & verified locally (working memory assembly, 2026-11-15 — refined):** implemented in `backend/app/services/memory/working_memory.py` with tests in `backend/tests/test_working_memory.py` (10 passed); full backend suite 76 passed (SQLite). Not integrated into chat/orchestrator. Acceptance coverage:
+  - *Recent-message selection:* selects latest N in-conversation messages and includes current turn exactly once → only scoped, most recent messages present.
+  - *Message ordering:* deterministic `(created_at,id)` chronology and stable fallback handling → identical stable order.
+  - *System-role injection / trusted separation:* historical DB `system` messages normalized to untrusted `historical_system`/data context → **never** promoted to trusted system instructions or trusted channels.
+  - *Tool-result trust & injection:* only persisted conversation-scoped `ToolExecution` records or trusted server-produced typed/validated internal results accepted; arbitrary client-supplied/untyped results rejected/ignored → tool content sanitized and untrusted.
+  - *Tool-result inclusion/exclusion:* bounded allowlisted/sanitized summaries and refs only → no raw unbounded or sensitive payload leakage.
+  - *Failed tool results:* error/timeout/denied summarized safely → concise, non-sensitive failure context without crashes.
+  - *Stale context:* old/superseded results marked/deprioritized/dropped → newer relevant context not overridden.
+  - *Oversized current message:* current message exceeding per-item/total budget is not dropped; leading/head portion retained with explicit `[truncated]` marker under hard limits → deterministic behavior.
+  - *Context-size limits & exact final serialized budget:* per-item/total budgets enforced and `max_chars_total` applied to **final rendered/serialized output** (delimiters/labels/metadata/markers included) with post-render enforcement → final serialized length **<= `max_chars_total`** always.
+  - *Deterministic truncation:* priority-based drops/marks (oldest/stale first, preserved/truncated current message) → identical inputs/settings/state produce identical bundle and serialized output.
+  - *Customer/conversation isolation:* mismatched or foreign records rejected/excluded → no cross-customer/conversation leakage.
+  - *Prompt-injection resistance:* instruction-like history/tool content rendered as delimited untrusted data → inert data, procedural separation preserved.
+  - *Empty conversations:* valid bundle/state with current message and no errors.
+  - *Malformed/unusually large inputs:* invalid metadata/roles/oversized payloads sanitized/truncated safely → graceful handling, no exceptions.
+- **M5 planned (support):** conversation control state machine transitions, claim/lock/version conflict handling, duplicate-ticket/escalation prevention logic.
 
 ### 5.2 Integration tests (API + DB)
 - Conversation persistence/continuity, tool flows with controlled fakes, idempotent ticket/escalation creation, customer isolation (own vs cross-customer), knowledge admin HTTP endpoints.
+- **M5 planned:** memory CRUD/lifecycle APIs (inspect/delete/expiry) with ownership + CSRF/authz; episodic/semantic memory capture and retrieval scoped to customer; support-agent queue/detail/claim/reply/resolve/reopen APIs with RBAC and audit records.
+- **M5-A2 planned (when integration authorized):** service-level integration against real DB records for scoped message/tool selection and isolation; **no API integration required in A2 unless explicitly authorized**.
 
 ### 5.3 Retrieval & RAG evaluation tests (M6 expansion)
 - Larger labeled corpus, semantic + exact-match (SKU) fixtures, hit/recall@k/precision@k/MRR regressions.
 
 ### 5.4 Agent workflow tests (M4–M6)
 - Grounded answer, clarification, escalation, unsupported, tool failure/bounded retry, limits, prompt-injection resistance, no duplicate escalation/ticket.
+- **M5 planned:** memory-informed responses (continuity without hallucinated/stale facts), repeated-issue handling without duplicate escalation/ticket, AI paused/restricted during human-active states, safe handoff/return-to-AI behavior (if approved).
 
 ### 5.5 End-to-end (M7)
 - API-level E2E prioritized; UI E2E optional/lightweight if feasible.
+- **M5 planned realistic scenarios:** (1) customer reports issue → AI uses order/ticket tools → escalation created → support agent claims and replies → resolution recorded with preserved history/audit; (2) returning customer with validated semantic preference/episodic outcome receives consistent, scoped assistance; (3) concurrent claim/response attempts do not create conflicting control or duplicate records.
 
-### 5.6 Security-focused tests
-- Authz matrix, input validation, prompt/tool-injection cases, audit logging with redaction checks.
+### 5.6 Security/privacy-focused tests (M5 emphasis)
+- Authz matrix (customer/support_agent/admin), input validation, prompt/tool-injection cases, audit logging with redaction checks.
+- **M5 planned:** cross-customer memory/ticket/escalation isolation, unauthorized support access denied, memory prompt-injection payloads stored/retrieved inertly (never executed as instructions), CSRF on unsafe memory/support actions, deletion/expiry enforcement, prevention of AI/human response conflicts, and conversation history/audit integrity under takeover. 
+
 
 ## 6. Evaluation framework (M6, planned/partial in M2)
 - **M2 executed (measured):** small realistic support corpus, Recall@K/MRR/Precision@K, dedup/no-stale checks, real-model retrieval run recorded. Results are fixture-scoped evidence, not production claims.

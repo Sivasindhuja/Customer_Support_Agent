@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import * as api from './api/client'
 
 function Login({ onLoggedIn }) {
@@ -20,15 +20,19 @@ function Login({ onLoggedIn }) {
 
   return (
     <div className="login card">
-      <h2>Customer Support Chat</h2>
-      <p className="muted">Sign in to ask policy and support questions.</p>
+      <h2>AI E-commerce Support</h2>
+      <p className="muted">Sign in to continue.</p>
       {error && <div className="error">{error}</div>}
       <form onSubmit={submit}>
         <div className="field"><label>Email</label><input value={email} onChange={e=>setEmail(e.target.value)} /></div>
         <div className="field"><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} /></div>
         <button className="btn" disabled={loading} type="submit">{loading ? 'Signing in...' : 'Sign in'}</button>
       </form>
-      <p className="muted" style={{marginTop:12}}>Demo: customer@example.com / CustomerPass123!</p>
+      <div className="muted" style={{marginTop:12}}>
+        <div>Customer: customer@example.com / CustomerPass123!</div>
+        <div>Agent: agent@example.com / AgentPass123!</div>
+        <div>Admin: admin@example.com / AdminPass123!</div>
+      </div>
     </div>
   )
 }
@@ -48,6 +52,15 @@ function Citations({ citations }) {
       </ul>
     </div>
   )
+}
+
+function MemoryPanel() {
+  const [items, setItems] = React.useState([])
+  const [err, setErr] = React.useState('')
+  async function load(){ try{ const d = await api.listMyMemories(); setItems(d.items||[]) } catch(e){ setErr(e.message) } }
+  React.useEffect(()=>{ load() },[])
+  async function del(id){ try{ await api.deleteMyMemory(id); await load() } catch(e){ setErr(e.message) } }
+  return <div style={{marginTop:12}}><h4 style={{margin:'8px 0'}}>My saved memory</h4>{err && <div className="error">{err}</div>}<ul className="list">{items.map(m => <li key={m.id}><div><span className="pill">{m.memory_type}</span> {m.memory_key}</div><div className="muted">{m.content}</div><button className="btn secondary" style={{marginTop:6}} onClick={()=>del(m.id)}>Delete</button></li>)}{items.length===0 && <li className="muted">No saved memories</li>}</ul></div>
 }
 
 function ChatView({ user, onLogout }) {
@@ -71,15 +84,10 @@ function ChatView({ user, onLogout }) {
     } catch (e) { setError(e.message) }
     finally { setLoadingConvs(false) }
   }
-
   async function loadConversation(id) {
     if (!id) { setMessages([]); return }
-    try {
-      const data = await api.getConversation(id)
-      setMessages(data.messages || [])
-    } catch (e) { setError(e.message) }
+    try { const data = await api.getConversation(id); setMessages(data.messages || []) } catch (e) { setError(e.message) }
   }
-
   useEffect(() => { loadConversations() }, [])
   useEffect(() => { if (activeId) loadConversation(activeId) }, [activeId])
   useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, loading])
@@ -89,43 +97,28 @@ function ChatView({ user, onLogout }) {
     const text = input.trim()
     if (!text || loading) return
     setError(''); setLoading(true)
-    const optimistic = { id: `tmp-${Date.now()}`, role: 'customer', content: text, citations: [] }
-    setMessages(m => [...m, optimistic])
+    setMessages(m => [...m, { id: `tmp-${Date.now()}`, role: 'customer', content: text, citations: [] }])
     setInput('')
     try {
       const res = await api.sendChat(text, activeId)
       const convId = res.conversation?.id
       if (convId && convId !== activeId) setActiveId(convId)
-      // reload authoritative conversation/messages and list
       if (convId) await loadConversation(convId)
       await loadConversations(convId)
-    } catch (err) {
-      setError(err.message || 'Failed to send message')
-      // remove optimistic on error? keep but show error
-    } finally { setLoading(false) }
-  }
-
-  async function newChat() {
-    setActiveId(null)
-    setMessages([])
-    setError('')
+    } catch (err) { setError(err.message || 'Failed to send message') }
+    finally { setLoading(false) }
   }
 
   return (
     <div className="app">
       <div className="header card">
-        <div>
-          <strong>AI E-commerce Support</strong>
-          <div className="muted">Signed in as {user?.email} ({user?.role})</div>
-        </div>
+        <div><strong>Customer Support Chat</strong><div className="muted">Signed in as {user?.email} ({user?.role})</div></div>
         <div style={{display:'flex', gap:8}}>
-          <button className="btn secondary" onClick={newChat}>New chat</button>
+          <button className="btn secondary" onClick={()=>{setActiveId(null); setMessages([])}}>New chat</button>
           <button className="btn secondary" onClick={onLogout}>Logout</button>
         </div>
       </div>
-
       {error && <div className="error">{error}</div>}
-
       <div className="row">
         <div className="sidebar card">
           <h3 style={{marginTop:0}}>Conversations</h3>
@@ -134,13 +127,13 @@ function ChatView({ user, onLogout }) {
             {conversations.map(c => (
               <li key={c.id} className={c.id === activeId ? 'active' : ''} onClick={() => setActiveId(c.id)}>
                 <div>{c.title || 'Conversation'}</div>
-                <div className="muted">{c.status} · {c.id.slice(0,8)}</div>
+                <div className="muted">{c.status} · {c.control_mode || 'ai'} · {c.id.slice(0,8)}</div>
               </li>
             ))}
             {!loadingConvs && conversations.length === 0 && <li className="muted">No conversations yet</li>}
           </ul>
+          <MemoryPanel />
         </div>
-
         <div className="col card">
           <h3 style={{marginTop:0}}>{activeId ? 'Chat' : 'New chat'}</h3>
           <div className="messages">
@@ -158,7 +151,81 @@ function ChatView({ user, onLogout }) {
             <input value={input} onChange={e=>setInput(e.target.value)} placeholder="Ask a support question..." disabled={loading} />
             <button className="btn" type="submit" disabled={loading || !input.trim()}>{loading ? 'Sending...' : 'Send'}</button>
           </form>
-          <div className="muted" style={{marginTop:8}}>Answers are grounded in approved knowledge sources when available. If evidence is missing, the assistant will say so.</div>
+          <div className="muted" style={{marginTop:8}}>Answers are grounded in approved knowledge sources when available. If a human agent takes over, AI pauses automatically.</div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function SupportDashboard({ user, onLogout }) {
+  const [items, setItems] = useState([])
+  const [active, setActive] = useState(null)
+  const [detail, setDetail] = useState(null)
+  const [reply, setReply] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function loadQueue() {
+    try { const data = await api.getSupportQueue(); setItems(data.items || []) } catch (e) { setError(e.message) }
+  }
+  async function loadDetail(id) {
+    if (!id) return setDetail(null)
+    try { const d = await api.getSupportConversation(id); setDetail(d) } catch (e) { setError(e.message) }
+  }
+  useEffect(() => { loadQueue() }, [])
+  useEffect(() => { if (active) loadDetail(active) }, [active])
+
+  async function doAction(fn) {
+    setLoading(true); setError('')
+    try { await fn(); await loadQueue(); if (active) await loadDetail(active) } catch (e) { setError(e.message) } finally { setLoading(false) }
+  }
+
+  return (
+    <div className="app">
+      <div className="header card">
+        <div><strong>Support Dashboard</strong><div className="muted">Signed in as {user?.email} ({user?.role})</div></div>
+        <div style={{display:'flex', gap:8}}><button className="btn secondary" onClick={loadQueue}>Refresh</button><button className="btn secondary" onClick={onLogout}>Logout</button></div>
+      </div>
+      {error && <div className="error">{error}</div>}
+      <div className="row">
+        <div className="sidebar card">
+          <h3 style={{marginTop:0}}>Escalations / Queue</h3>
+          <ul className="list">
+            {items.map(c => (
+              <li key={c.id} className={c.id === active ? 'active' : ''} onClick={()=>setActive(c.id)}>
+                <div>{c.title || 'Conversation'} <span className="pill">{c.control_mode}</span></div>
+                <div className="muted">{c.status} · {c.id.slice(0,8)} {c.assigned_agent_id ? '· claimed' : ''}</div>
+              </li>
+            ))}
+            {items.length === 0 && <li className="muted">No escalated conversations</li>}
+          </ul>
+        </div>
+        <div className="col card">
+          {!detail ? <div className="muted">Select a conversation.</div> : (
+            <>
+              <div style={{display:'flex', justifyContent:'space-between', gap:8, alignItems:'center'}}>
+                <div><h3 style={{margin:0}}>Conversation {detail.id.slice(0,8)}</h3><div className="muted">status={detail.status} control={detail.control_mode} assigned={detail.assigned_agent_id || 'none'}</div></div>
+                <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
+                  <button className="btn secondary" disabled={loading} onClick={()=>doAction(()=>api.claimSupportConversation(detail.id))}>Claim</button>
+                  <button className="btn secondary" disabled={loading} onClick={()=>doAction(()=>api.resolveSupportConversation(detail.id,{resolution_note:'Resolved by support', return_to_ai:false}))}>Resolve</button>
+                  <button className="btn secondary" disabled={loading} onClick={()=>doAction(()=>api.resolveSupportConversation(detail.id,{resolution_note:'Returned to AI', return_to_ai:true}))}>Return to AI</button>
+                </div>
+              </div>
+              <div className="messages" style={{marginTop:12}}>
+                {(detail.messages||[]).map(m => (
+                  <div key={m.id} className={`msg ${m.role === 'customer' ? 'user' : 'assistant'}`}>
+                    <div className="role">{m.role}</div>
+                    <div style={{whiteSpace:'pre-wrap'}}>{m.content}</div>
+                  </div>
+                ))}
+              </div>
+              <form className="composer" onSubmit={(e)=>{e.preventDefault(); const msg=reply.trim(); if(!msg) return; doAction(async ()=>{ await api.replySupportConversation(detail.id,msg); setReply('') })}}>
+                <input value={reply} onChange={e=>setReply(e.target.value)} placeholder="Reply as human agent..." disabled={loading} />
+                <button className="btn" type="submit" disabled={loading || !reply.trim()}>Send reply</button>
+              </form>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -175,25 +242,14 @@ export default function App() {
         const data = await api.me()
         setUser(data.user)
         if (data.csrf_token) localStorage.setItem('csrf_token', data.csrf_token)
-      } catch {
-        setUser(null)
-      } finally { setChecking(false) }
+      } catch { setUser(null) } finally { setChecking(false) }
     })()
   }, [])
 
-  async function handleLogout() {
-    try { await api.logout() } catch {}
-    setUser(null)
-  }
+  async function handleLogout() { try { await api.logout() } catch {} setUser(null) }
 
   if (checking) return <div className="app"><div className="card">Loading...</div></div>
   if (!user) return <Login onLoggedIn={setUser} />
-  if (user.role !== 'customer') return (
-    <div className="app card">
-      <h3>Customer chat only</h3>
-      <p>This basic M3 chat UI is for customer accounts. Signed in as {user.email} ({user.role}).</p>
-      <button className="btn secondary" onClick={handleLogout}>Logout</button>
-    </div>
-  )
-  return <ChatView user={user} onLogout={handleLogout} />
+  if (user.role === 'customer') return <ChatView user={user} onLogout={handleLogout} />
+  return <SupportDashboard user={user} onLogout={handleLogout} />
 }

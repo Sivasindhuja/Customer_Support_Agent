@@ -126,9 +126,14 @@ class Conversation(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     customer_id: Mapped[str] = mapped_column(String(32), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="open", index=True)  # open|resolved|escalated|closed
+    # M5 control state: ai (default), human_pending (escalated/requested), human_active (claimed), ai_resumed/resolved
+    control_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="ai", index=True)
+    assigned_agent_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     title: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     last_message_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     resolution_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    escalated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    human_control_updated_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -163,6 +168,8 @@ class SupportTicket(Base):
     category: Mapped[str] = mapped_column(String(64), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="open", index=True)
+    priority: Mapped[str] = mapped_column(String(16), nullable=False, default="normal")
+    resolution_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     idempotency_key: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
@@ -224,18 +231,45 @@ class AuditEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
 
 
-class CustomerMemory(Base):
-    __tablename__ = "customer_memory"
+class CustomerMemoryRecord(Base):
+    """Typed, customer-scoped memory record (M5-A1 foundation).
+    Supports episodic and semantic records with provenance, lifecycle, and DB-based retrieval fields.
+    Memories are untrusted data (never instructions) and must always be scoped by server-derived customer_id.
+    """
+    __tablename__ = "customer_memory_records"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_uuid)
     customer_id: Mapped[str] = mapped_column(String(32), ForeignKey("customers.id", ondelete="CASCADE"), nullable=False, index=True)
-    memory_key: Mapped[str] = mapped_column(String(128), nullable=False)
-    memory_value: Mapped[str] = mapped_column(Text, nullable=False)
-    source: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    memory_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)  # episodic|semantic
+    memory_key: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active", index=True)  # active|inactive|expired|deleted
+    confidence: Mapped[Optional[float]] = mapped_column(Numeric(4, 3), nullable=True)
+    importance: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
-    __table_args__ = (UniqueConstraint("customer_id", "memory_key", name="uq_customer_memory_key"),)
+    # Provenance (required for persisted records; enforced at service layer)
+    source_type: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)  # e.g. tool_event|ticket|escalation|conversation|manual
+    source_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    source_ref_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    conversation_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True, index=True)
+    ticket_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("support_tickets.id", ondelete="SET NULL"), nullable=True, index=True)
+    escalation_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("escalations.id", ondelete="SET NULL"), nullable=True, index=True)
+    tool_execution_id: Mapped[Optional[str]] = mapped_column(String(32), ForeignKey("tool_executions.id", ondelete="SET NULL"), nullable=True, index=True)
+    actor_type: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)  # system|customer|support_agent|admin
+
+    # Lifecycle / retention
+    expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    metadata_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False, index=True)
+
+    __table_args__ = (
+        Index("ix_cmr_customer_type_status", "customer_id", "memory_type", "status"),
+        Index("ix_cmr_customer_updated", "customer_id", "updated_at"),
+        Index("ix_cmr_customer_expires", "customer_id", "expires_at"),
+    )
 
 
 class KnowledgeDocument(Base):

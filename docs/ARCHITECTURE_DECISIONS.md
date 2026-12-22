@@ -123,9 +123,41 @@
 - **Rationale:** consistent protection for cookie-authenticated state changes (including admin knowledge-management endpoints) without relying on per-route decorators; complements existing session-based auth and server-side RBAC.
 - **Trade-offs:** middleware performs DB session lookup for unsafe cookie requests (acceptable for admin/mutating flows); explicit per-route `enforce_csrf` dependency remains compatible/redundant where present. HTTP-level integration tests added to verify behavior and prevent regressions.
 
+## ADR-017 (APPROVED design, M5 — implementation NOT authorized): Memory model, extraction, and retrieval
+- **Status:** **approved as architectural design/planning on 2026-11-15; implementation NOT authorized. No code/migrations created.**
+- **Approved decisions:**
+  1. **Memory extraction: deterministic.** Episodic memory is event-driven/deterministic from trusted existing records (tool executions, tickets/escalations, conversation outcomes, human actions). Semantic memory extraction is deterministic/rule-based with strict allowlists/validation/provenance. **LLM-assisted extraction is not approved for M5.**
+  2. **Memory retrieval: database-based; no mandatory vector search.** Working memory assembled per request from DB-backed conversation/tool/memory records; episodic/semantic retrieval uses DB filtering + recency/keyword/importance/type/status criteria. No embeddings/vector index for memory in M5.
+  3. **Customer memory self-service: inspect and delete eligible memories.** Server-enforced, customer-scoped APIs/UI behavior (as staged) to view and delete eligible semantic/customer memories with provenance-aware handling, audit, and CSRF/authz on unsafe operations.
+- **Design details (approved direction):**
+  - Evolve placeholder `customer_memory` into typed, customer-scoped memory records (episodic/semantic at minimum) with provenance, timestamps, status/confidence (where applicable), retention/expiry, and source refs (additive migration planned in implementation, per-stage approval required).
+  - **Working memory:** deterministic per-request assembly (recent messages/state/tool results + bounded retrieved memories), no persistent working-memory fact table required.
+  - **Privacy/safety:** data minimization, default exclusion of sensitive/high-risk data, retention/expiry, server-side isolation, auditable mutations, and prompt-injection-resistant handling (memories treated as untrusted data, never instructions).
+  - **Procedural memory:** remains explicit and controlled (code/config/prompts), never agent-learned/self-modified.
+- **Rationale:** auditable/testable behavior, low operational risk, and compatibility with existing free-tier stack (FastAPI/SQLAlchemy/SQLite-Neon/React) without paid dependencies.
+- **Implementation constraints:** no app code or migrations until explicit per-stage implementation authorization; each stage requires its own approval gate and verification against safety invariants.
+
+## ADR-018 (APPROVED design, M5 — implementation NOT authorized): Human takeover, conversation control, and concurrency
+- **Status:** **approved as architectural design/planning on 2026-11-15; implementation NOT authorized. No code/migrations created.**
+- **Approved decisions:**
+  1. **Conversation control: explicit server-enforced state machine.** Conversation control/takeover is governed by deterministic, server-side transitions with actor attribution and audit events (not UI-only). Canonical states/transitions to be finalized at implementation stage spec but must enforce single-controller semantics and AI restriction during human control.
+  2. **Concurrency: optimistic locking/version checks.** Claim/takeover/reply/resolve/reopen and other conflicting mutations use optimistic concurrency/version checks (and idempotent operations where applicable) to prevent double-claim, stale updates, and AI/human reply races.
+  3. **Support dashboard: functional React dashboard.** Minimal functional support-agent dashboard in the existing React/Vite frontend, consuming role-gated backend APIs; server remains the authorization and state source of truth.
+- **Design details (approved direction):**
+  - **AI behavior:** when escalated/human-active (or equivalent restricted states), AI auto-response generation is paused or server-restricted; human replies stored as `human_agent` messages with preserved history.
+  - **Integration with M4:** reuse/extend existing `SupportTicket`, `Escalation`, `ToolExecution`, and `AuditEvent` records and idempotency patterns; prevent duplicate tickets/escalations for the same unresolved conversation/issue via lookup/link-and-reuse rules.
+  - **APIs/UI:** RBAC-gated support endpoints and dashboard views for queue/detail/claim/reply/resolve/reopen/takeover with clear control-state indication; CSRF on unsafe cookie-auth actions.
+  - **No Redis/external queue required** for M5 by default.
+- **Rationale:** safe, auditable AI-human collaboration without conflicting replies, aligned with existing session/RBAC/CSRF/idempotency patterns and free-tier constraints.
+- **Implementation constraints:** no implementation without explicit per-stage authorization; all transitions/conflict handling must be server-enforced and tested. 
+
+
 ## Open decisions (to validate during M3+ / deployment)
 - **Postgres/Neon runtime (carryover):** run M2 migration and full pytest on PostgreSQL/Neon; validate binary/`LargeBinary`, pooling, cold-resume.
 - **Render Free fit:** measure true RSS/install/startup on target image (M2 recorded indicative local timings/sizes only).
 - **Groq/Gemini (M3):** confirm live model IDs, tool-calling/JSON behavior, quotas; keep config-driven fallbacks.
 - **Reranker:** remains OFF; enable only with measured gain and acceptable resource cost.
 - **Retrieval gating:** M2 returns top-k without relevance-threshold gating; M3+ agent must apply evidence/groundedness/escalation signals for no-answer cases.
+- **M5 planning (approval required before implementation):** ADR-017/ADR-018 choices above (memory schema/extraction/retrieval/privacy scope, conversation control states, concurrency model, AI handback, customer memory self-service, support dashboard scope).
+- **M5-A2 (no new ADR required; implemented & verified locally, integration G-A3+ pending):** working-memory assembly implemented as deterministic, request-time, DB/read-only context with budgets, isolation, prompt-safe untrusted-data formatting, trusted-instruction separation for historical `system` messages, trusted/persisted-only tool results, deterministic oversized-current handling, and strict final serialized budget enforcement (within ADR-017). No chat/orchestrator integration, no extraction/permanent memory retrieval/writes authorized. 
+
