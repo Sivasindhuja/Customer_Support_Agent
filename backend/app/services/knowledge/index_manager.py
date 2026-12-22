@@ -55,37 +55,44 @@ class IndexManager:
 
         chunks = repository.get_indexable_chunks(db)
         docs = {c.document_id for c in chunks}
-        valid_chunks: List[KnowledgeChunk] = []
+        embedded_chunks: List[KnowledgeChunk] = []
+        bm25_chunks: List[KnowledgeChunk] = []
         for c in chunks:
             if c.embedding_blob and c.embedding_dim and c.embedding_model:
-                valid_chunks.append(c)
+                embedded_chunks.append(c)
+            # BM25 can index any chunk with text
+            if c.text and c.text.strip():
+                bm25_chunks.append(c)
 
         # Rebuild Chroma
-        try:
-            self.vector_index.reset()
-            ids, embeddings, texts, metas = [], [], [], []
-            for c in valid_chunks:
-                try:
-                    vec = decode_embedding(c.embedding_blob, c.embedding_dim)
-                except Exception:
-                    continue
-                meta = self._chunk_metadata(db, c)
-                ids.append(c.id)
-                embeddings.append(vec)
-                texts.append(c.text)
-                metas.append(meta)
-            if ids:
-                self.vector_index.upsert_chunks(ids, embeddings, texts, metas)
-            chroma_status = "ok"
-        except Exception as e:
-            logger.exception("chroma_rebuild_failed")
-            chroma_status = "error"
-            repository.upsert_index_state(db, "chroma", 0, "error", self.current_config_hash(), {"error": str(e)})
+        if self.settings.disable_vector_search:
+            chroma_status = "disabled"
+        else:
+            try:
+                self.vector_index.reset()
+                ids, embeddings, texts, metas = [], [], [], []
+                for c in embedded_chunks:
+                    try:
+                        vec = decode_embedding(c.embedding_blob, c.embedding_dim)
+                    except Exception:
+                        continue
+                    meta = self._chunk_metadata(db, c)
+                    ids.append(c.id)
+                    embeddings.append(vec)
+                    texts.append(c.text)
+                    metas.append(meta)
+                if ids:
+                    self.vector_index.upsert_chunks(ids, embeddings, texts, metas)
+                chroma_status = "ok"
+            except Exception as e:
+                logger.exception("chroma_rebuild_failed")
+                chroma_status = "error"
+                repository.upsert_index_state(db, "chroma", 0, "error", self.current_config_hash(), {"error": str(e)})
 
         # Rebuild BM25
         try:
             bm_ids, bm_texts, bm_metas = [], [], []
-            for c in valid_chunks:
+            for c in bm25_chunks:
                 bm_ids.append(c.id)
                 bm_texts.append(c.text)
                 bm_metas.append(self._chunk_metadata(db, c))
@@ -99,12 +106,12 @@ class IndexManager:
         # Determine generation
         prev = repository.get_index_state(db, "hybrid")
         generation = (prev.generation if prev else 0) + 1
-        overall = "ok" if chroma_status == "ok" and bm25_status == "ok" else "stale"
-        details = {"chroma": chroma_status, "bm25": bm25_status, "chunk_count": len(valid_chunks), "document_count": len(docs)}
-        repository.upsert_index_state(db, "chroma", generation, chroma_status, self.current_config_hash(), {"chunk_count": len(valid_chunks)})
-        repository.upsert_index_state(db, "bm25", generation, bm25_status, self.current_config_hash(), {"chunk_count": len(valid_chunks)})
+        overall = "ok" if chroma_status in {"ok", "disabled"} and bm25_status == "ok" else "stale"
+        details = {"chroma": chroma_status, "bm25": bm25_status, "chunk_count": len(bm25_chunks), "embedded_chunk_count": len(embedded_chunks), "document_count": len(docs)}
+        repository.upsert_index_state(db, "chroma", generation, chroma_status, self.current_config_hash(), {"chunk_count": len(embedded_chunks)})
+        repository.upsert_index_state(db, "bm25", generation, bm25_status, self.current_config_hash(), {"chunk_count": len(bm25_chunks)})
         repository.upsert_index_state(db, "hybrid", generation, overall, self.current_config_hash(), details)
-        return IndexBuildResult(generation=generation, chunk_count=len(valid_chunks), document_count=len(docs), status=overall, details=details)
+        return IndexBuildResult(generation=generation, chunk_count=len(bm25_chunks), document_count=len(docs), status=overall, details=details)
 
     def ensure_ready(self, db: Session) -> None:
         state = repository.get_index_state(db, "hybrid")
@@ -112,7 +119,8 @@ class IndexManager:
             self.rebuild_all_from_db(db)
             return
         # if indexes empty but DB has indexable chunks, rebuild
-        if self.vector_index.count() == 0 and self.bm25_index.load() is False:
+        bm25_loaded = self.bm25_index.load()
+        if not bm25_loaded:
             if repository.get_indexable_chunks(db):
                 self.rebuild_all_from_db(db)
                 return

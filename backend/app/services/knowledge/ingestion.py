@@ -157,13 +157,18 @@ class IngestionService:
 
         job.stage = "embed"
         db.add(job); db.commit()
-        texts = [c.text for c in chunks]
-        vectors = self.embedding_provider.embed_texts(texts, batch_size=self.settings.embedding_batch_size)
-        info = self.embedding_provider.info()
-        cfg_hash = embedding_config_hash(info.model_name, info.dimension, self.settings.chunk_size, self.settings.chunk_overlap)
+        vectors = None
+        info = None
+        cfg_hash = None
+        if not self.settings.disable_vector_search:
+            texts = [c.text for c in chunks]
+            vectors = self.embedding_provider.embed_texts(texts, batch_size=self.settings.embedding_batch_size)
+            info = self.embedding_provider.info()
+            cfg_hash = embedding_config_hash(info.model_name, info.dimension, self.settings.chunk_size, self.settings.chunk_overlap)
 
-        for c, vec in zip(chunks, vectors):
+        for i, c in enumerate(chunks):
             meta = {"char_start": c.char_start, "char_end": c.char_end, "content_hash": c.content_hash}
+            vec = vectors[i] if vectors is not None else None
             row = KnowledgeChunk(
                 document_id=doc.id,
                 chunk_index=c.index,
@@ -171,10 +176,10 @@ class IngestionService:
                 char_start=c.char_start,
                 char_end=c.char_end,
                 metadata_json=json.dumps(meta),
-                embedding_blob=encode_embedding(vec),
-                embedding_dim=len(vec),
-                embedding_model=info.model_name,
-                embedding_format=EMBEDDING_FORMAT,
+                embedding_blob=encode_embedding(vec) if vec is not None else None,
+                embedding_dim=len(vec) if vec is not None else None,
+                embedding_model=info.model_name if info is not None else None,
+                embedding_format=EMBEDDING_FORMAT if vec is not None else None,
                 embedding_config_hash=cfg_hash,
                 content_hash=c.content_hash,
             )
@@ -194,7 +199,7 @@ class IngestionService:
         job.status = "completed"
         job.stage = "done"
         job.finished_at = _utcnow()
-        job.stats_json = json.dumps({"chunk_count": len(chunks), "embedding_model": info.model_name, "embedding_dim": info.dimension})
+        job.stats_json = json.dumps({"chunk_count": len(chunks), "embedding_model": (info.model_name if info else None), "embedding_dim": (info.dimension if info else None), "vector_search_disabled": self.settings.disable_vector_search})
         # keep approved status if set
         if doc.is_approved and doc.status != "deleted":
             doc.status = "approved"

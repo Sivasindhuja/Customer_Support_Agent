@@ -34,6 +34,7 @@ class Settings(BaseSettings):
 
     # Retrieval / knowledge (M2)
     embedding_model: str = Field(default="sentence-transformers/all-MiniLM-L6-v2", alias="EMBEDDING_MODEL")
+    disable_vector_search: bool = Field(default=False, alias="DISABLE_VECTOR_SEARCH")
     chroma_persist_dir: str = Field(default="./data/chroma", alias="CHROMA_PERSIST_DIR")
     bm25_index_path: str = Field(default="./data/bm25/index.pkl", alias="BM25_INDEX_PATH")
     reranker_enabled: bool = Field(default=False, alias="RERANKER_ENABLED")
