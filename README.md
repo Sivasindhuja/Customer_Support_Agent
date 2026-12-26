@@ -2,7 +2,10 @@
 
 A single-agent, tool-using customer support web app for e-commerce workflows. It answers policy questions using approved knowledge (RAG), performs controlled account/order actions, and escalates to a human agent when needed.
 
-**Live demo:** https://customer-support-agent-mauve.vercel.app  
+**Live demo:** https://customer-support-agent-mauve.vercel.app
+**Case study:
+**https://sivasindhuja.github.io/Customer_Support_Agent
+
 **Backend API:** https://customer-support-agent-1-amei.onrender.com  
 **Health:** https://customer-support-agent-1-amei.onrender.com/health
 
